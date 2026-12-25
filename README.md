@@ -57,3 +57,12 @@ npx --yes tsx --test tests/unit/studio-engine.test.ts tests/integration/i18n-and
 - `sdd/adr.md` — بىناكارلىق قارار خاتىرىلىرى (ADR)
 - `CHANGELOG.md` — نەشر يېڭىلاش خاتىرىسى (`v1.0.0`)
 - `tests/` — تولۇق 4 باسقۇچلۇق QA تېست پىلانى، تېست كودلىرى ۋە دوكلاتى
+- `electron/` & `electron-builder.yml` — Windows ئۈچۈن `%100 تورسىز` ئۈستەل يۈزى ئورالمىسى
+- `.github/workflows/release-windows.yml` — GitHub Releases غا ئاپتوماتىك `Setup.exe` ۋە `SHA256SUMS.txt` قوشۇش ئېقىمى
+
+## Windows `Setup.exe` نى GitHub Release غا ئاپتوماتىك قوشۇش
+
+1. ئۆزگىرىشلەرنى GitHub رىپوسىغا يوللاڭ (Push / Sync).
+2. GitHub رىپوسىدا **Actions → Build & Release Windows Setup.exe → Run workflow** نى بېسىپ نەشر نامى (`v1.0.0`) نى كىرگۈزۈڭ، ياكى `git tag v1.0.0 && git push origin v1.0.0` ئىجرا قىلىڭ.
+3. GitHub Actions ئاپتوماتىك ھالدا بارلىق تېستلەرنى ئۆتكۈزۈپ، `ProScreen-Studio-Pro-Setup-1.0.0.exe` ۋە `SHA256SUMS.txt` ھۆججەتلىرىنى ياساپ **Releases** بۆلۈمىگە قوشۇپ بېرىدۇ.
+
