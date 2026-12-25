@@ -1,0 +1,6 @@
+{
+  "name": "ProScreen Studio Pro — UyghurAI",
+  "description": "100% client-side, offline-first browser screen recorder studio with smooth zoom, canvas compositing, audio mixer, live annotations, quick trimmer, and bilingual Uyghur RTL / English LTR UI.",
+  "requestFramePermissions": ["camera", "microphone", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
