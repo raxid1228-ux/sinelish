@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Play, Scissors, X } from 'lucide-react';
+import { Download, Flag, Play, Scissors, X } from 'lucide-react';
 import { TranslationDictionary } from '../i18n/translations';
 import { RecordedClip } from '../types/studio';
 import {
@@ -256,7 +256,7 @@ export const TrimmerModal: React.FC<TrimmerModalProps> = ({
 
           {/* Visual Start / End Trim Range Controls */}
           <div className="space-y-3 p-4 rounded-xl bg-slate-50 dark:bg-[#0D1322] border border-slate-200 dark:border-slate-800">
-            {/* Highlighted timeline track */}
+            {/* Highlighted timeline track with marker pins */}
             <div className="relative h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
               <div
                 className="absolute top-0 bottom-0 bg-sky-500/75"
@@ -265,6 +265,17 @@ export const TrimmerModal: React.FC<TrimmerModalProps> = ({
                   width: `${Math.max(2, endPct - startPct)}%`,
                 }}
               />
+              {clip.markers?.map((mk) => {
+                const pct = Math.min(100, Math.max(0, (mk.timeSec / Math.max(0.1, duration)) * 100));
+                return (
+                  <span
+                    key={mk.id}
+                    title={`${mk.label} (${formatShortTime(mk.timeSec)})`}
+                    className="absolute top-0 bottom-0 w-1 bg-amber-400"
+                    style={{ left: `${pct}%` }}
+                  />
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -324,6 +335,55 @@ export const TrimmerModal: React.FC<TrimmerModalProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Recorded Chapter Markers */}
+          {clip.markers && clip.markers.length > 0 && (
+            <div className="space-y-2 p-4 rounded-xl bg-slate-50 dark:bg-[#0D1322] border border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <Flag className="w-3.5 h-3.5 text-amber-500" />
+                <span>{t.markersTitle}</span>
+              </div>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto studio-scroll">
+                {clip.markers.map((mk) => (
+                  <div
+                    key={mk.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (videoRef.current) {
+                          videoRef.current.currentTime = mk.timeSec;
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100 hover:text-sky-500 cursor-pointer"
+                    >
+                      <span className="text-amber-500">{mk.label}</span>
+                      <span dir="ltr" className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                        {formatShortTime(mk.timeSec)}
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStartChange(mk.timeSec)}
+                        className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        {t.markerSetStart}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEndChange(mk.timeSec)}
+                        className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        {t.markerSetEnd}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}

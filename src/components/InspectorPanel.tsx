@@ -4,6 +4,7 @@ import {
   Image as ImageIcon,
   Mic,
   MicOff,
+  RefreshCw,
   Sliders,
   Sparkles,
   Type,
@@ -12,8 +13,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { TranslationDictionary } from '../i18n/translations';
+import { MediaDeviceList } from '../hooks/useRecorderEngine';
 import {
   ANNOTATION_COLORS,
+  AspectRatioPreset,
+  AutoStopMinutes,
   BitrateMbps,
   CornerPosition,
   FrameRatePreset,
@@ -32,6 +36,10 @@ interface InspectorPanelProps {
   hasLiveMic: boolean;
   hasSystemAudio: boolean;
   vuLevel: number;
+  devices: MediaDeviceList;
+  onRefreshDevices: () => Promise<void>;
+  onSelectMicDevice: (deviceId: string) => void;
+  onSelectCamDevice: (deviceId: string) => void;
   onUpdateSettings: (updater: (prev: StudioSettings) => StudioSettings) => void;
   onToggleWebcam: (enable: boolean) => Promise<void>;
   onToggleMic: (enable: boolean) => Promise<void>;
@@ -52,6 +60,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   hasLiveMic,
   hasSystemAudio,
   vuLevel,
+  devices,
+  onRefreshDevices,
+  onSelectMicDevice,
+  onSelectCamDevice,
   onUpdateSettings,
   onToggleWebcam,
   onToggleMic,
@@ -171,6 +183,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
 
+              {/* Aspect Ratio Presets */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  {t.aspectRatioLabel}
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(['16:9', '9:16', '1:1', '4:3'] as AspectRatioPreset[]).map((ar) => (
+                    <button
+                      key={ar}
+                      type="button"
+                      disabled={isRecording}
+                      onClick={() =>
+                        onUpdateSettings((prev) => ({ ...prev, aspectRatio: ar }))
+                      }
+                      aria-pressed={settings.aspectRatio === ar}
+                      dir="ltr"
+                      className={`py-1.5 px-1.5 rounded-lg text-xs font-semibold font-mono-tabular border transition-colors cursor-pointer disabled:opacity-50 ${
+                        settings.aspectRatio === ar
+                          ? 'bg-sky-600 text-white border-sky-500'
+                          : 'bg-slate-50 dark:bg-slate-900/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-400'
+                      }`}
+                    >
+                      {ar}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* FPS & Bitrate */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -221,6 +261,99 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* Scheduled Auto-Stop Timer */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  {t.autoStopLabel}
+                </label>
+                <div className="grid grid-cols-5 gap-1">
+                  {([0, 1, 5, 15, 30] as AutoStopMinutes[]).map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      disabled={isRecording}
+                      onClick={() =>
+                        onUpdateSettings((prev) => ({ ...prev, autoStopMinutes: mins }))
+                      }
+                      aria-pressed={settings.autoStopMinutes === mins}
+                      className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold font-mono-tabular border transition-colors cursor-pointer disabled:opacity-50 ${
+                        settings.autoStopMinutes === mins
+                          ? 'bg-amber-600 text-white border-amber-500'
+                          : 'bg-slate-50 dark:bg-slate-900/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      {mins === 0 ? t.autoStopOff : `${mins}m`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <hr className="border-slate-200 dark:border-slate-800/80" />
+
+            {/* Media Devices Selector */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  {t.devicesTitle}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onRefreshDevices()}
+                  title={t.refreshDevicesBtn}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t.refreshDevicesBtn}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="mic-device-select"
+                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    {t.micDeviceLabel}
+                  </label>
+                  <select
+                    id="mic-device-select"
+                    value={settings.selectedMicDeviceId}
+                    onChange={(e) => onSelectMicDevice(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">{t.defaultDevice}</option>
+                    {devices.mics.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `${t.micLabel} #${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="cam-device-select"
+                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    {t.camDeviceLabel}
+                  </label>
+                  <select
+                    id="cam-device-select"
+                    value={settings.selectedCamDeviceId}
+                    onChange={(e) => onSelectCamDevice(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">{t.defaultDevice}</option>
+                    {devices.cams.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Camera #${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </section>
@@ -723,6 +856,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onUpdateSettings((prev) => ({
                         ...prev,
                         cursor: { ...prev.cursor, spotlightEnabled: e.target.checked },
+                      }))
+                    }
+                    className="rounded accent-sky-500"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between text-xs cursor-pointer text-slate-700 dark:text-slate-200">
+                  <span>{t.keystrokeHudLabel}</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.cursor.keystrokeHudEnabled}
+                    onChange={(e) =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        cursor: { ...prev.cursor, keystrokeHudEnabled: e.target.checked },
                       }))
                     }
                     className="rounded accent-sky-500"

@@ -2,9 +2,12 @@ export type Language = 'ug' | 'en';
 export type ThemeMode = 'dark' | 'light';
 
 export type ResolutionPreset = '720p' | '1080p' | 'native';
+export type AspectRatioPreset = '16:9' | '9:16' | '1:1' | '4:3';
+export type CaptureMode = 'screen' | 'region' | 'webcam-only';
 export type FrameRatePreset = 30 | 60;
 export type BitrateMbps = 4 | 8 | 15;
 export type CountdownOption = 0 | 3 | 5;
+export type AutoStopMinutes = 0 | 1 | 5 | 15 | 30;
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 export type PipShape = 'circle' | 'rounded-rect';
@@ -25,6 +28,34 @@ export interface Point2D {
   y: number; // normalized 0..1 relative to canvas height
 }
 
+/** Normalized crop region (0..1) inside the captured screen/window source */
+export interface CaptureRegion {
+  enabled: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DesktopCaptureSource {
+  id: string;
+  name: string;
+  thumbnailDataUrl: string;
+  kind: 'screen' | 'window';
+}
+
+export interface KeystrokeItem {
+  id: string;
+  label: string;
+  timestamp: number;
+}
+
+export interface ClipMarker {
+  id: string;
+  timeSec: number;
+  label: string;
+}
+
 export interface AnnotationItem {
   id: string;
   tool: 'pen' | 'arrow' | 'rect';
@@ -39,8 +70,8 @@ export interface LaserPoint extends Point2D {
 
 export interface ClickRipple {
   id: string;
-  x: number; // normalized 0..1
-  y: number; // normalized 0..1
+  x: number;
+  y: number;
   startTime: number;
   color: string;
 }
@@ -49,8 +80,8 @@ export interface ZoomState {
   active: boolean;
   targetScale: number;
   currentScale: number;
-  targetX: number; // focal point 0..1
-  targetY: number; // focal point 0..1
+  targetX: number;
+  targetY: number;
   currentX: number;
   currentY: number;
 }
@@ -74,8 +105,8 @@ export interface AudioSettings {
 
 export interface FrameSettings {
   enabled: boolean;
-  paddingPx: number; // 24..96
-  borderRadiusPx: number; // 0..32
+  paddingPx: number; // 16..96
+  borderRadiusPx: number; // 0..36
   gradientId: string;
   customBgDataUrl: string | null;
 }
@@ -101,16 +132,21 @@ export interface CursorEffectSettings {
   rippleEnabled: boolean;
   spotlightEnabled: boolean;
   spotlightColor: string;
+  keystrokeHudEnabled: boolean;
 }
 
 export interface StudioSettings {
   language: Language;
   theme: ThemeMode;
   resolution: ResolutionPreset;
+  aspectRatio: AspectRatioPreset;
   fps: FrameRatePreset;
   bitrateMbps: BitrateMbps;
   countdown: CountdownOption;
+  autoStopMinutes: AutoStopMinutes;
   zoomLevel: ZoomLevel;
+  selectedMicDeviceId: string;
+  selectedCamDeviceId: string;
   pip: PipSettings;
   audio: AudioSettings;
   frame: FrameSettings;
@@ -132,6 +168,7 @@ export interface RecordedClip {
   extension: 'mp4' | 'webm';
   resolutionLabel: string;
   fps: number;
+  markers: ClipMarker[];
   createdAt: number;
 }
 
@@ -140,6 +177,14 @@ export interface ToastMessage {
   type: 'info' | 'success' | 'warning' | 'error';
   text: string;
 }
+
+export const DEFAULT_CAPTURE_REGION: CaptureRegion = {
+  enabled: false,
+  x: 0.1,
+  y: 0.1,
+  width: 0.8,
+  height: 0.8,
+};
 
 export const STUDIO_GRADIENTS: StudioGradientPreset[] = [
   {
@@ -198,10 +243,14 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   language: 'ug',
   theme: 'dark',
   resolution: '1080p',
+  aspectRatio: '16:9',
   fps: 60,
   bitrateMbps: 8,
   countdown: 3,
+  autoStopMinutes: 0,
   zoomLevel: 2.0,
+  selectedMicDeviceId: '',
+  selectedCamDeviceId: '',
   pip: {
     enabled: false,
     shape: 'circle',
@@ -243,6 +292,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
     rippleEnabled: true,
     spotlightEnabled: false,
     spotlightColor: '#38BDF8',
+    keystrokeHudEnabled: true,
   },
   customFontName: null,
 };

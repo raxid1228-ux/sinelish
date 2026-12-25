@@ -1,13 +1,21 @@
 import {
   AnnotationItem,
+  CaptureMode,
+  CaptureRegion,
   ClickRipple,
+  KeystrokeItem,
   LaserPoint,
   Point2D,
   STUDIO_GRADIENTS,
   StudioSettings,
   ZoomState,
 } from '../types/studio';
-import { clamp, computeCornerRect, computeZoomViewport } from './studioMath';
+import {
+  clamp,
+  computeCornerRect,
+  computeRegionCropRect,
+  computeZoomViewport,
+} from './studioMath';
 
 export interface CanvasRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -15,6 +23,9 @@ export interface CanvasRenderContext {
   height: number;
   nowMs: number;
   settings: StudioSettings;
+  captureMode: CaptureMode;
+  region: CaptureRegion;
+  isSelectingRegion: boolean;
   screenVideo: HTMLVideoElement | null;
   hasLiveScreen: boolean;
   webcamVideo: HTMLVideoElement | null;
@@ -26,6 +37,7 @@ export interface CanvasRenderContext {
   activeAnnotation: AnnotationItem | null;
   laserPoints: LaserPoint[];
   ripples: ClickRipple[];
+  keystrokes: KeystrokeItem[];
   pointerPos: Point2D | null;
   lowerThirdProgress: number; // 0..1 smooth slide animation
   countdownValue: number | null;
@@ -55,206 +67,31 @@ function getActiveFontFamily(customFontName: string | null): string {
   return customFontName ? `'${customFontName}', ${fallback}` : fallback;
 }
 
-/**
- * Draws a rich, realistic Studio Preview Scene when no live screen is shared yet,
- * so users can immediately test Smooth Zoom, Pan, Ripples, Laser, Annotations,
- * Watermarks, Lower-Thirds, and even record a real demonstration clip.
- */
-function drawStudioDemoScene(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  nowMs: number,
-  language: 'ug' | 'en',
-  fontFamily: string
-) {
-  // Rich dark editor-style background
-  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
-  bgGrad.addColorStop(0, '#090E1A');
-  bgGrad.addColorStop(1, '#111827');
-  ctx.fillStyle = bgGrad;
+function drawEmptyStudioBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#070B14');
+  bg.addColorStop(0.5, '#0B1220');
+  bg.addColorStop(1, '#080D18');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle Uyghur geometric octagonal lattice watermark motif (very low opacity)
+  // Subtle architectural grid lines
   ctx.save();
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.04)';
   ctx.lineWidth = 1;
-  const step = Math.round(w * 0.08);
-  for (let gx = 0; gx < w + step; gx += step) {
-    for (let gy = 0; gy < h + step; gy += step) {
-      ctx.beginPath();
-      ctx.moveTo(gx, gy - step * 0.25);
-      ctx.lineTo(gx + step * 0.25, gy);
-      ctx.lineTo(gx, gy + step * 0.25);
-      ctx.lineTo(gx - step * 0.25, gy);
-      ctx.closePath();
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  // Simulated desktop application window chrome
-  const padX = w * 0.055;
-  const padY = h * 0.065;
-  const winW = w - padX * 2;
-  const winH = h - padY * 2;
-  const headerH = Math.max(36, h * 0.055);
-
-  ctx.save();
-  drawRoundedRectPath(ctx, padX, padY, winW, winH, 14);
-  ctx.fillStyle = '#0F172A';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Top bar of simulated IDE/presentation window
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = '#162033';
-  ctx.fillRect(padX, padY, winW, headerH);
-
-  // Window traffic dots
-  const dotY = padY + headerH / 2;
-  const dotColors = ['#EF4444', '#F59E0B', '#10B981'];
-  dotColors.forEach((col, i) => {
+  const step = Math.max(48, Math.round(Math.min(w, h) / 14));
+  for (let x = step; x < w; x += step) {
     ctx.beginPath();
-    ctx.arc(padX + 24 + i * 20, dotY, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = col;
-    ctx.fill();
-  });
-
-  // Window title
-  ctx.direction = language === 'ug' ? 'rtl' : 'ltr';
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = `500 ${Math.round(h * 0.02)}px ${fontFamily}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    language === 'ug'
-      ? 'ProScreen Studio Pro — دەرسلىك سىن سىناق كۆزنىكى'
-      : 'ProScreen Studio Pro — Interactive Studio Preview Canvas',
-    padX + winW / 2,
-    dotY
-  );
-
-  // Split preview workspace inside simulated window
-  const contentTop = padY + headerH + h * 0.04;
-  const leftColX = padX + winW * 0.05;
-  const leftColW = winW * 0.48;
-  const rightColX = padX + winW * 0.56;
-  const rightColW = winW * 0.39;
-
-  // Code card simulation (left) — always LTR for code syntax
-  drawRoundedRectPath(ctx, leftColX, contentTop, leftColW, winH * 0.72, 12);
-  ctx.fillStyle = '#0B1220';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-  ctx.stroke();
-
-  const codeLines = [
-    { color: '#38BDF8', text: 'const studio = createProScreenPipeline({' },
-    { color: '#94A3B8', text: '  resolution: "1920x1080",' },
-    { color: '#94A3B8', text: '  fps: 60,' },
-    { color: '#34D399', text: '  offlineOnly: true,' },
-    { color: '#FBBF24', text: '  smoothZoom: { spring: 10.5, scale: 2.0 },' },
-    { color: '#F472B6', text: '  audioMixer: ["system", "microphone"],' },
-    { color: '#38BDF8', text: '});' },
-    { color: '#64748B', text: '' },
-    { color: '#E2E8F0', text: '// UyghurAI · Zero-Telemetry Local Engine' },
-    { color: '#34D399', text: 'studio.startCapture();' },
-  ];
-
-  ctx.direction = 'ltr';
-  ctx.font = `400 ${Math.round(h * 0.022)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  codeLines.forEach((line, idx) => {
-    const ly = contentTop + h * 0.045 + idx * (h * 0.048);
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
-    ctx.fillText(String(idx + 1).padStart(2, '0'), leftColX + 18, ly);
-    ctx.fillStyle = line.color;
-    ctx.fillText(line.text, leftColX + 54, ly);
-  });
-
-  // Live animated waveform & tutorial card (right)
-  ctx.direction = language === 'ug' ? 'rtl' : 'ltr';
-  drawRoundedRectPath(ctx, rightColX, contentTop, rightColW, winH * 0.34, 12);
-  ctx.fillStyle = '#131D31';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-  ctx.stroke();
-
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = `600 ${Math.round(h * 0.028)}px ${fontFamily}`;
-  ctx.textAlign = language === 'ug' ? 'right' : 'left';
-  const headingX = language === 'ug' ? rightColX + rightColW - 24 : rightColX + 24;
-  ctx.fillText(
-    language === 'ug' ? 'ئېكراننى تاللاڭ ياكى بۇ يەردە سىناڭ' : 'Share Screen or Test Effects Live',
-    headingX,
-    contentTop + 24
-  );
-
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = `400 ${Math.round(h * 0.019)}px ${fontFamily}`;
-  ctx.fillText(
-    language === 'ug'
-      ? 'سىلىق چوڭايتىش (Alt+Z) · لازېر · سىزىش · لېنتا'
-      : 'Smooth Zoom (Alt+Z) · Laser · Annotations · Lower-Third',
-    headingX,
-    contentTop + 68
-  );
-
-  // Subtle animated signal wave inside right card
-  const waveY = contentTop + winH * 0.24;
-  const t = nowMs * 0.0025;
-  ctx.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const px = rightColX + 24 + ((rightColW - 48) * i) / 40;
-    const py = waveY + Math.sin(i * 0.45 + t) * (h * 0.022) * Math.sin((i / 40) * Math.PI);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
   }
-  ctx.strokeStyle = '#38BDF8';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Bottom-right cultural & feature info card
-  const card2Y = contentTop + winH * 0.38;
-  drawRoundedRectPath(ctx, rightColX, card2Y, rightColW, winH * 0.34, 12);
-  ctx.fillStyle = '#131D31';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
-  ctx.stroke();
-
-  ctx.fillStyle = '#38BDF8';
-  ctx.font = `600 ${Math.round(h * 0.024)}px ${fontFamily}`;
-  ctx.textAlign = language === 'ug' ? 'right' : 'left';
-  ctx.fillText(
-    language === 'ug' ? 'زېرەك يۇمشاق دېتال گۇرۇپپىسى' : 'UyghurAI Studio Engine',
-    headingX,
-    card2Y + 28
-  );
-
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = `400 ${Math.round(h * 0.021)}px ${fontFamily}`;
-  ctx.fillText(
-    language === 'ug'
-      ? '«بىلىم بىلەن كىشى ئۇلۇغلۇق تاپىدۇ.»'
-      : '"Through knowledge, one attains greatness."',
-    headingX,
-    card2Y + 74
-  );
-
-  ctx.fillStyle = '#64748B';
-  ctx.font = `400 ${Math.round(h * 0.017)}px ${fontFamily}`;
-  ctx.fillText(
-    language === 'ug' ? 'قۇتادغۇبىلىك · %100 تورسىز ۋە بىخەتەر' : 'Qutadghu Bilig · 100% Client-Side Offline',
-    headingX,
-    card2Y + 114
-  );
-
-  ctx.restore();
+  for (let y = step; y < h; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -327,6 +164,9 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     height,
     nowMs,
     settings,
+    captureMode,
+    region,
+    isSelectingRegion,
     screenVideo,
     hasLiveScreen,
     webcamVideo,
@@ -338,16 +178,44 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     activeAnnotation,
     laserPoints,
     ripples,
+    keystrokes,
     pointerPos,
     lowerThirdProgress,
     countdownValue,
   } = rc;
 
-  const fontFamily = getActiveFontFamily(settings.customFontName);
+  const isWebcamOnly = captureMode === 'webcam-only';
+  const hasReadyScreen =
+    !isWebcamOnly &&
+    hasLiveScreen &&
+    Boolean(screenVideo && screenVideo.readyState >= 2 && screenVideo.videoWidth > 0 && screenVideo.videoHeight > 0);
+  const hasReadyWebcam = Boolean(
+    hasLiveWebcam && webcamVideo && webcamVideo.readyState >= 2 && webcamVideo.videoWidth > 0 && webcamVideo.videoHeight > 0
+  );
+  const hasActiveVisual = hasReadyScreen || (isWebcamOnly && hasReadyWebcam);
 
-  // 1. Background / Studio Frame Layer
   ctx.clearRect(0, 0, width, height);
 
+  // If no capture source is active yet, render a clean minimal dark studio backdrop
+  // (No demo/test screen — the HTML Capture Source Launchpad sits above this canvas)
+  if (!hasActiveVisual) {
+    drawEmptyStudioBackdrop(ctx, width, height);
+    return;
+  }
+
+  const fontFamily = getActiveFontFamily(settings.customFontName);
+  const scaleRatio = Math.min(width, height) / 1080;
+
+  // During Region Selection mode, render the full uncropped screen edge-to-edge without padding or zoom
+  // so pointer coordinates on the overlay map 1:1 to exact screen pixels.
+  if (isSelectingRegion && hasReadyScreen && screenVideo) {
+    ctx.fillStyle = '#050810';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(screenVideo, 0, 0, screenVideo.videoWidth, screenVideo.videoHeight, 0, 0, width, height);
+    return;
+  }
+
+  // 1. Background / Studio Frame Layer
   if (settings.frame.enabled) {
     if (customBgImage && customBgImage.complete && customBgImage.naturalWidth > 0) {
       const imgAspect = customBgImage.naturalWidth / customBgImage.naturalHeight;
@@ -385,7 +253,6 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
   }
 
   // 2. Compute Content Rect (with Studio Frame padding & rounded shadow)
-  const scaleRatio = width / 1920;
   const pad = settings.frame.enabled ? Math.round(settings.frame.paddingPx * scaleRatio) : 0;
   const radius = settings.frame.enabled ? Math.round(settings.frame.borderRadiusPx * scaleRatio) : 0;
   const contentX = pad;
@@ -439,38 +306,70 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     zoomState.currentY
   );
 
-  // Apply zoom transform cleanly
   ctx.save();
   ctx.translate(contentX, contentY);
   ctx.scale(zoomState.currentScale, zoomState.currentScale);
   ctx.translate(-zoomView.x, -zoomView.y);
 
-  if (
-    hasLiveScreen &&
-    screenVideo &&
-    screenVideo.readyState >= 2 &&
-    screenVideo.videoWidth > 0 &&
-    screenVideo.videoHeight > 0
-  ) {
-    // Letterbox-fit preserving aspect ratio
-    const vidAspect = screenVideo.videoWidth / screenVideo.videoHeight;
+  ctx.fillStyle = '#050810';
+  ctx.fillRect(0, 0, contentW, contentH);
+
+  if (isWebcamOnly && hasReadyWebcam && webcamVideo) {
+    // Cover-fit full-frame webcam feed inside the Studio Frame
+    const camAspect = webcamVideo.videoWidth / webcamVideo.videoHeight;
+    const boxAspect = contentW / contentH;
+    let sx = 0;
+    let sy = 0;
+    let sw = webcamVideo.videoWidth;
+    let sh = webcamVideo.videoHeight;
+    if (camAspect > boxAspect) {
+      sw = webcamVideo.videoHeight * boxAspect;
+      sx = (webcamVideo.videoWidth - sw) / 2;
+    } else {
+      sh = webcamVideo.videoWidth / boxAspect;
+      sy = (webcamVideo.videoHeight - sh) / 2;
+    }
+
+    if (settings.pip.mirror) {
+      ctx.save();
+      ctx.translate(contentW, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(webcamVideo, sx, sy, sw, sh, 0, 0, contentW, contentH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(webcamVideo, sx, sy, sw, sh, 0, 0, contentW, contentH);
+    }
+  } else if (hasReadyScreen && screenVideo) {
+    // Apply exact custom crop region when enabled
+    const crop = computeRegionCropRect(
+      screenVideo.videoWidth,
+      screenVideo.videoHeight,
+      region
+    );
+    const cropAspect = crop.width / Math.max(1, crop.height);
     const targetAspect = contentW / contentH;
     let drawW = contentW;
     let drawH = contentH;
     let drawX = 0;
     let drawY = 0;
-    if (vidAspect > targetAspect) {
-      drawH = contentW / vidAspect;
+    if (cropAspect > targetAspect) {
+      drawH = contentW / cropAspect;
       drawY = (contentH - drawH) / 2;
     } else {
-      drawW = contentH * vidAspect;
+      drawW = contentH * cropAspect;
       drawX = (contentW - drawW) / 2;
     }
-    ctx.fillStyle = '#050810';
-    ctx.fillRect(0, 0, contentW, contentH);
-    ctx.drawImage(screenVideo, drawX, drawY, drawW, drawH);
-  } else {
-    drawStudioDemoScene(ctx, contentW, contentH, nowMs, settings.language, fontFamily);
+    ctx.drawImage(
+      screenVideo,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      drawX,
+      drawY,
+      drawW,
+      drawH
+    );
   }
 
   ctx.restore(); // end zoom transform
@@ -504,14 +403,13 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
       const p1 = freshLaser[i];
       const age = (nowMs - p1.timestamp) / laserLifetimeMs;
       const alpha = clamp(1 - age, 0, 1);
-      // Outer crimson-gold glow
       ctx.beginPath();
       ctx.moveTo(p0.x * width, p0.y * height);
       ctx.lineTo(p1.x * width, p1.y * height);
       ctx.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.55})`;
       ctx.lineWidth = Math.max(6, 14 * scaleRatio * alpha);
       ctx.stroke();
-      // Inner hot gold-white core
+
       ctx.beginPath();
       ctx.moveTo(p0.x * width, p0.y * height);
       ctx.lineTo(p1.x * width, p1.y * height);
@@ -575,15 +473,10 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.restore();
   }
 
-  // 8. Webcam Picture-in-Picture (PiP)
-  if (
-    settings.pip.enabled &&
-    hasLiveWebcam &&
-    webcamVideo &&
-    webcamVideo.readyState >= 2 &&
-    webcamVideo.videoWidth > 0
-  ) {
-    const pipW = Math.round((width * settings.pip.sizePercent) / 100);
+  // 8. Webcam Picture-in-Picture (PiP) — skipped in Webcam-Only mode to prevent duplication
+  if (!isWebcamOnly && settings.pip.enabled && hasReadyWebcam && webcamVideo) {
+    const pipBase = Math.min(width, height * (16 / 9));
+    const pipW = Math.round((pipBase * settings.pip.sizePercent) / 100);
     const pipH =
       settings.pip.shape === 'circle'
         ? pipW
@@ -629,7 +522,6 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.save();
     ctx.clip();
 
-    // Cover-fit webcam stream
     const camAspect = webcamVideo.videoWidth / webcamVideo.videoHeight;
     const boxAspect = rect.width / rect.height;
     let sx = 0;
@@ -653,7 +545,6 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     }
     ctx.restore();
 
-    // Crisp rim border
     ctx.strokeStyle = settings.pip.glowBorder ? '#38BDF8' : 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = Math.max(2, 3.5 * scaleRatio);
     ctx.stroke();
@@ -694,6 +585,7 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
       ctx.lineWidth = 1;
       ctx.stroke();
 
+      ctx.direction = settings.language === 'ug' ? 'rtl' : 'ltr';
       ctx.fillStyle = '#F8FAFC';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -739,7 +631,6 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.lineWidth = Math.max(1, 1.5 * scaleRatio);
     ctx.stroke();
 
-    // Accent strip (inside clipped rounded box on the reading-start edge)
     const accentX = isRtl ? bx + bannerW - accentW - 8 * scaleRatio : bx + 8 * scaleRatio;
     drawRoundedRectPath(
       ctx,
@@ -752,7 +643,6 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.fillStyle = settings.lowerThird.accentColor || '#38BDF8';
     ctx.fill();
 
-    // Main title & subtitle
     const textX = isRtl ? accentX - 18 * scaleRatio : accentX + accentW + 18 * scaleRatio;
     ctx.direction = isRtl ? 'rtl' : 'ltr';
     ctx.textAlign = isRtl ? 'right' : 'left';
@@ -768,7 +658,52 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.restore();
   }
 
-  // 11. Countdown Overlay (not recorded because countdown precedes MediaRecorder.start)
+  // 11. Live Keystroke HUD Overlay (~1600ms lifetime, auto-shifted above Lower-Third if active)
+  if (settings.cursor.keystrokeHudEnabled && keystrokes.length > 0) {
+    const keyLifetimeMs = 1600;
+    const activeKeys = keystrokes.filter((k) => nowMs - k.timestamp <= keyLifetimeMs).slice(-3);
+    if (activeKeys.length > 0) {
+      ctx.save();
+      ctx.direction = 'ltr';
+      const fontSize = Math.max(16, Math.round(24 * scaleRatio));
+      ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      const padX = Math.round(18 * scaleRatio);
+      const boxH = Math.round(46 * scaleRatio);
+      const gap = Math.round(12 * scaleRatio);
+
+      const measured = activeKeys.map((k) => ({
+        item: k,
+        w: ctx.measureText(k.label).width + padX * 2,
+      }));
+      const totalW = measured.reduce((acc, m) => acc + m.w, 0) + gap * (measured.length - 1);
+      let cursorX = (width - totalW) / 2;
+      const bottomOffset = lowerThirdProgress > 0.1 ? 156 * scaleRatio : 52 * scaleRatio;
+      const boxY = height - boxH - bottomOffset;
+
+      for (const entry of measured) {
+        const age = nowMs - entry.item.timestamp;
+        const alpha = age > keyLifetimeMs - 400 ? clamp((keyLifetimeMs - age) / 400, 0, 1) : 1;
+
+        ctx.globalAlpha = alpha;
+        drawRoundedRectPath(ctx, cursorX, boxY, entry.w, boxH, 10 * scaleRatio);
+        ctx.fillStyle = 'rgba(11, 17, 30, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = Math.max(1.5, 2 * scaleRatio);
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(entry.item.label, cursorX + entry.w / 2, boxY + boxH / 2 + 1);
+
+        cursorX += entry.w + gap;
+      }
+      ctx.restore();
+    }
+  }
+
+  // 12. Countdown Overlay (not recorded because countdown precedes MediaRecorder.start)
   if (countdownValue !== null && countdownValue > 0) {
     ctx.save();
     ctx.fillStyle = 'rgba(7, 10, 18, 0.62)';
@@ -783,6 +718,7 @@ export function renderStudioFrame(rc: CanvasRenderContext): void {
     ctx.lineWidth = Math.max(3, 5 * scaleRatio);
     ctx.stroke();
 
+    ctx.direction = 'ltr';
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `700 ${Math.round(96 * scaleRatio)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textAlign = 'center';

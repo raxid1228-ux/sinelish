@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RecordedClip, RecordingStatus, StudioSettings } from '../types/studio';
+import {
+  CaptureMode,
+  ClipMarker,
+  RecordedClip,
+  RecordingStatus,
+  StudioSettings,
+} from '../types/studio';
 import {
   CodecSelection,
   estimateRecordingSizeBytes,
   generateTimestampFilename,
   resolveCanvasDimensions,
   selectBestCodec,
+  sortClipMarkers,
 } from '../utils/studioMath';
 import { appendLocalLog } from '../utils/localLogger';
+
+export interface MediaDeviceList {
+  mics: MediaDeviceInfo[];
+  cams: MediaDeviceInfo[];
+}
 
 interface UseRecorderEngineParams {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
@@ -17,6 +29,7 @@ interface UseRecorderEngineParams {
   attachMicStream: (stream: MediaStream | null) => void;
   onNotify: (type: 'info' | 'success' | 'warning' | 'error', text: string) => void;
   t: {
+    toastSelectSourceFirst: string;
     toastScreenConnected: string;
     toastScreenDenied: string;
     toastScreenStopped: string;
@@ -28,6 +41,8 @@ interface UseRecorderEngineParams {
     toastRecStarted: string;
     toastRecSaved: string;
     toastRecDiscarded: string;
+    toastAutoStopped: string;
+    toastMarkerAdded: string;
     toastSnapshotSaved: string;
     toastRecorderError: string;
   };
@@ -36,24 +51,34 @@ interface UseRecorderEngineParams {
 
 export interface RecorderEngineHandle {
   status: RecordingStatus;
+  captureMode: CaptureMode;
   countdownValue: number | null;
   elapsedSec: number;
+  autoStopRemainingSec: number | null;
   estimatedBytes: number;
   activeCodec: CodecSelection;
   canvasSize: { width: number; height: number };
+  sourceNativeDims: { width: number; height: number };
   hasLiveScreen: boolean;
   hasLiveWebcam: boolean;
   hasLiveMic: boolean;
+  hasActiveSource: boolean;
+  devices: MediaDeviceList;
+  markers: ClipMarker[];
   screenVideoRef: React.RefObject<HTMLVideoElement | null>;
   webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
-  requestScreenCapture: () => Promise<void>;
+  refreshDevices: () => Promise<void>;
+  requestScreenCapture: (desktopSourceId?: string, nextMode?: CaptureMode) => Promise<boolean>;
+  startWebcamOnlyMode: () => Promise<boolean>;
   stopScreenCapture: () => void;
-  toggleWebcam: (enable: boolean) => Promise<boolean>;
-  toggleMic: (enable: boolean) => Promise<boolean>;
+  stopAllSources: () => void;
+  toggleWebcam: (enable: boolean, preferredDeviceId?: string) => Promise<boolean>;
+  toggleMic: (enable: boolean, preferredDeviceId?: string) => Promise<boolean>;
   startRecording: () => void;
   pauseOrResume: () => void;
   stopRecording: () => void;
   discardRecording: () => void;
+  addMarker: () => void;
   takeSnapshot: () => void;
 }
 
@@ -68,6 +93,7 @@ export function useRecorderEngine({
   onClipCreated,
 }: UseRecorderEngineParams): RecorderEngineHandle {
   const [status, setStatus] = useState<RecordingStatus>('idle');
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('screen');
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [hasLiveScreen, setHasLiveScreen] = useState(false);
@@ -75,6 +101,8 @@ export function useRecorderEngine({
   const [hasLiveMic, setHasLiveMic] = useState(false);
   const [nativeDims, setNativeDims] = useState({ width: 1920, height: 1080 });
   const [activeCodec] = useState<CodecSelection>(() => selectBestCodec());
+  const [devices, setDevices] = useState<MediaDeviceList>({ mics: [], cams: [] });
+  const [markers, setMarkers] = useState<ClipMarker[]>([]);
 
   const screenStreamRef = useRef<MediaStream | null>(null);
   const webcamStreamRef = useRef<MediaStream | null>(null);
@@ -84,12 +112,16 @@ export function useRecorderEngine({
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const markersRef = useRef<ClipMarker[]>([]);
   const discardFlagRef = useRef(false);
   const countdownTimerRef = useRef<number | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
   const elapsedSecRef = useRef(0);
   const statusRef = useRef<RecordingStatus>('idle');
   const settingsRef = useRef(settings);
+  const captureModeRef = useRef<CaptureMode>('screen');
+  const hasLiveScreenRef = useRef(false);
+  const hasLiveWebcamRef = useRef(false);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -99,11 +131,53 @@ export function useRecorderEngine({
     statusRef.current = status;
   }, [status]);
 
+  useEffect(() => {
+    captureModeRef.current = captureMode;
+  }, [captureMode]);
+
+  useEffect(() => {
+    hasLiveScreenRef.current = hasLiveScreen;
+  }, [hasLiveScreen]);
+
+  useEffect(() => {
+    hasLiveWebcamRef.current = hasLiveWebcam;
+  }, [hasLiveWebcam]);
+
+  const hasActiveSource =
+    hasLiveScreen || (captureMode === 'webcam-only' && hasLiveWebcam);
+
   const canvasSize = resolveCanvasDimensions(
     settings.resolution,
     nativeDims.width,
-    nativeDims.height
+    nativeDims.height,
+    settings.aspectRatio
   );
+
+  const refreshDevices = useCallback(async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      return;
+    }
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      setDevices({
+        mics: list.filter((d) => d.kind === 'audioinput'),
+        cams: list.filter((d) => d.kind === 'videoinput'),
+      });
+    } catch {
+      // ignore restricted device enumeration
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshDevices();
+    const md = navigator.mediaDevices;
+    if (!md || typeof md.addEventListener !== 'function') return;
+    const onChange = () => {
+      refreshDevices();
+    };
+    md.addEventListener('devicechange', onChange);
+    return () => md.removeEventListener('devicechange', onChange);
+  }, [refreshDevices]);
 
   const clearTimers = useCallback(() => {
     if (countdownTimerRef.current !== null) {
@@ -157,70 +231,8 @@ export function useRecorderEngine({
     setHasLiveScreen(false);
   }, [attachSystemStream]);
 
-  const requestScreenCapture = useCallback(async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      onNotify('error', t.toastScreenDenied);
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          frameRate: { ideal: settingsRef.current.fps, max: 60 },
-        },
-        audio: true,
-      });
-
-      // Clean up previous screen stream if present
-      stopScreenCapture();
-
-      screenStreamRef.current = stream;
-      const videoTrack = stream.getVideoTracks()[0];
-      if (videoTrack) {
-        const trackSettings = videoTrack.getSettings();
-        if (trackSettings.width && trackSettings.height) {
-          setNativeDims({ width: trackSettings.width, height: trackSettings.height });
-        }
-
-        // Gracefully finalize and save recording if browser "Stop sharing" is clicked
-        videoTrack.onended = () => {
-          appendLocalLog('INFO', 'capture', 'Display video track ended via browser UI');
-          if (statusRef.current === 'recording' || statusRef.current === 'paused') {
-            stopRecordingInternal(false);
-            onNotify('info', t.toastScreenStopped);
-          }
-          stopScreenCapture();
-        };
-      }
-
-      if (!screenVideoRef.current) {
-        const vid = document.createElement('video');
-        vid.muted = true;
-        vid.playsInline = true;
-        screenVideoRef.current = vid;
-      }
-      screenVideoRef.current.srcObject = stream;
-      await screenVideoRef.current.play().catch(() => {});
-
-      setHasLiveScreen(true);
-
-      if (stream.getAudioTracks().length > 0) {
-        attachSystemStream(stream);
-      } else {
-        attachSystemStream(null);
-        onNotify('warning', t.toastNoSystemAudio);
-      }
-
-      onNotify('success', t.toastScreenConnected);
-      appendLocalLog('INFO', 'capture', 'Display stream acquired');
-    } catch (err) {
-      appendLocalLog('WARN', 'capture', `Display capture denied: ${String(err)}`);
-      onNotify('warning', t.toastScreenDenied);
-    }
-  }, [attachSystemStream, onNotify, stopRecordingInternal, stopScreenCapture, t]);
-
   const toggleWebcam = useCallback(
-    async (enable: boolean): Promise<boolean> => {
+    async (enable: boolean, preferredDeviceId?: string): Promise<boolean> => {
       if (!enable) {
         if (webcamStreamRef.current) {
           webcamStreamRef.current.getTracks().forEach((tr) => tr.stop());
@@ -238,11 +250,41 @@ export function useRecorderEngine({
         return false;
       }
 
+      const targetDeviceId = preferredDeviceId ?? settingsRef.current.selectedCamDeviceId;
+
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-          audio: false,
-        });
+        // Release previous webcam stream cleanly if switching cameras
+        if (webcamStreamRef.current) {
+          webcamStreamRef.current.getTracks().forEach((tr) => tr.stop());
+          webcamStreamRef.current = null;
+        }
+
+        const videoConstraints: MediaTrackConstraints = targetDeviceId
+          ? {
+              deviceId: { exact: targetDeviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            }
+          : {
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              facingMode: 'user',
+            };
+
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: videoConstraints,
+            audio: false,
+          });
+        } catch {
+          // Graceful fallback to default camera if specific deviceId is unavailable
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+            audio: false,
+          });
+        }
+
         webcamStreamRef.current = stream;
 
         if (!webcamVideoRef.current) {
@@ -255,6 +297,7 @@ export function useRecorderEngine({
         await webcamVideoRef.current.play().catch(() => {});
 
         setHasLiveWebcam(true);
+        refreshDevices();
         onNotify('success', t.toastWebcamConnected);
         appendLocalLog('INFO', 'webcam', 'Webcam enabled');
         return true;
@@ -265,11 +308,11 @@ export function useRecorderEngine({
         return false;
       }
     },
-    [onNotify, t]
+    [onNotify, refreshDevices, t]
   );
 
   const toggleMic = useCallback(
-    async (enable: boolean): Promise<boolean> => {
+    async (enable: boolean, preferredDeviceId?: string): Promise<boolean> => {
       if (!enable) {
         if (micStreamRef.current) {
           micStreamRef.current.getTracks().forEach((tr) => tr.stop());
@@ -285,18 +328,42 @@ export function useRecorderEngine({
         return false;
       }
 
+      const targetDeviceId = preferredDeviceId ?? settingsRef.current.selectedMicDeviceId;
+
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: false,
-          },
-          video: false,
-        });
+        if (micStreamRef.current) {
+          micStreamRef.current.getTracks().forEach((tr) => tr.stop());
+          micStreamRef.current = null;
+        }
+
+        const audioConstraints: MediaTrackConstraints = {
+          ...(targetDeviceId ? { deviceId: { exact: targetDeviceId } } : {}),
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: false,
+        };
+
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: false,
+            },
+            video: false,
+          });
+        }
+
         micStreamRef.current = stream;
         attachMicStream(stream);
         setHasLiveMic(true);
+        refreshDevices();
         onNotify('success', t.toastMicConnected);
         appendLocalLog('INFO', 'audio', 'Microphone enabled');
         return true;
@@ -307,8 +374,110 @@ export function useRecorderEngine({
         return false;
       }
     },
-    [attachMicStream, onNotify, t]
+    [attachMicStream, onNotify, refreshDevices, t]
   );
+
+  const requestScreenCapture = useCallback(
+    async (desktopSourceId?: string, nextMode: CaptureMode = 'screen'): Promise<boolean> => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        onNotify('error', t.toastScreenDenied);
+        return false;
+      }
+
+      try {
+        // In Electron desktop mode, tell main process which monitor/window ID was selected
+        if (desktopSourceId && window.proScreenDesktop?.selectDesktopSource) {
+          await window.proScreenDesktop.selectDesktopSource(desktopSourceId);
+        }
+
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: settingsRef.current.fps, max: 60 },
+          },
+          audio: true,
+        });
+
+        stopScreenCapture();
+        setCaptureMode(nextMode);
+
+        screenStreamRef.current = stream;
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          const trackSettings = videoTrack.getSettings();
+          if (trackSettings.width && trackSettings.height) {
+            setNativeDims({ width: trackSettings.width, height: trackSettings.height });
+          }
+
+          videoTrack.onended = () => {
+            appendLocalLog('INFO', 'capture', 'Display video track ended via browser UI');
+            if (statusRef.current === 'recording' || statusRef.current === 'paused') {
+              stopRecordingInternal(false);
+              onNotify('info', t.toastScreenStopped);
+            }
+            stopScreenCapture();
+          };
+        }
+
+        if (!screenVideoRef.current) {
+          const vid = document.createElement('video');
+          vid.muted = true;
+          vid.playsInline = true;
+          screenVideoRef.current = vid;
+        }
+        screenVideoRef.current.srcObject = stream;
+        await screenVideoRef.current.play().catch(() => {});
+
+        // Sync dimensions once metadata arrives if getSettings() didn't include them yet
+        if (
+          screenVideoRef.current.videoWidth > 0 &&
+          screenVideoRef.current.videoHeight > 0
+        ) {
+          setNativeDims({
+            width: screenVideoRef.current.videoWidth,
+            height: screenVideoRef.current.videoHeight,
+          });
+        }
+
+        setHasLiveScreen(true);
+
+        if (stream.getAudioTracks().length > 0) {
+          attachSystemStream(stream);
+        } else {
+          attachSystemStream(null);
+          onNotify('warning', t.toastNoSystemAudio);
+        }
+
+        onNotify('success', t.toastScreenConnected);
+        appendLocalLog('INFO', 'capture', 'Display stream acquired');
+        return true;
+      } catch (err) {
+        appendLocalLog('WARN', 'capture', `Display capture denied: ${String(err)}`);
+        onNotify('warning', t.toastScreenDenied);
+        return false;
+      }
+    },
+    [attachSystemStream, onNotify, stopRecordingInternal, stopScreenCapture, t]
+  );
+
+  const startWebcamOnlyMode = useCallback(async (): Promise<boolean> => {
+    stopScreenCapture();
+    const ok = hasLiveWebcamRef.current ? true : await toggleWebcam(true);
+    if (ok) {
+      setCaptureMode('webcam-only');
+    }
+    return ok;
+  }, [stopScreenCapture, toggleWebcam]);
+
+  const stopAllSources = useCallback(() => {
+    if (statusRef.current === 'recording' || statusRef.current === 'paused') {
+      stopRecordingInternal(false);
+    }
+    stopScreenCapture();
+    if (captureModeRef.current === 'webcam-only') {
+      toggleWebcam(false);
+    }
+    setCaptureMode('screen');
+  }, [stopRecordingInternal, stopScreenCapture, toggleWebcam]);
 
   const beginMediaRecording = useCallback(() => {
     const canvas = canvasRef.current;
@@ -336,7 +505,6 @@ export function useRecorderEngine({
         options.mimeType = codec.mimeType;
       }
 
-      // Capture thumbnail from live canvas immediately for crisp clip preview
       let thumbnailUrl = '';
       try {
         thumbnailUrl = canvas.toDataURL('image/jpeg', 0.72);
@@ -346,6 +514,8 @@ export function useRecorderEngine({
 
       const recorder = new MediaRecorder(combinedStream, options);
       chunksRef.current = [];
+      markersRef.current = [];
+      setMarkers([]);
       discardFlagRef.current = false;
 
       recorder.ondataavailable = (ev) => {
@@ -363,10 +533,12 @@ export function useRecorderEngine({
 
       recorder.onstop = () => {
         clearTimers();
-        // Release captureStream video track
         videoStream.getTracks().forEach((tr) => tr.stop());
 
         const finalDuration = Math.max(0.5, elapsedSecRef.current);
+        const savedMarkers = sortClipMarkers(markersRef.current);
+        markersRef.current = [];
+        setMarkers([]);
         setStatus('idle');
         setElapsedSec(0);
         elapsedSecRef.current = 0;
@@ -389,7 +561,8 @@ export function useRecorderEngine({
         const dims = resolveCanvasDimensions(
           settingsRef.current.resolution,
           nativeDims.width,
-          nativeDims.height
+          nativeDims.height,
+          settingsRef.current.aspectRatio
         );
         const clip: RecordedClip = {
           id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -406,6 +579,7 @@ export function useRecorderEngine({
           extension: codec.extension,
           resolutionLabel: `${dims.width}×${dims.height}`,
           fps: settingsRef.current.fps,
+          markers: savedMarkers,
           createdAt: now.getTime(),
         };
 
@@ -425,6 +599,12 @@ export function useRecorderEngine({
         if (recorderRef.current?.state === 'recording') {
           elapsedSecRef.current += 0.25;
           setElapsedSec(elapsedSecRef.current);
+
+          const limitMin = settingsRef.current.autoStopMinutes;
+          if (limitMin > 0 && elapsedSecRef.current >= limitMin * 60) {
+            onNotify('info', t.toastAutoStopped);
+            stopRecordingInternal(false);
+          }
         }
       }, 250);
     } catch (err) {
@@ -432,10 +612,28 @@ export function useRecorderEngine({
       onNotify('error', t.toastRecorderError);
       setStatus('idle');
     }
-  }, [canvasRef, clearTimers, getMixedAudioStream, nativeDims.height, nativeDims.width, onClipCreated, onNotify, t]);
+  }, [
+    canvasRef,
+    clearTimers,
+    getMixedAudioStream,
+    nativeDims.height,
+    nativeDims.width,
+    onClipCreated,
+    onNotify,
+    stopRecordingInternal,
+    t,
+  ]);
 
   const startRecording = useCallback(() => {
     if (statusRef.current !== 'idle') return;
+    const ready =
+      hasLiveScreenRef.current ||
+      (captureModeRef.current === 'webcam-only' && hasLiveWebcamRef.current);
+    if (!ready) {
+      onNotify('warning', t.toastSelectSourceFirst);
+      return;
+    }
+
     const count = settingsRef.current.countdown;
     if (count === 0) {
       beginMediaRecording();
@@ -459,7 +657,7 @@ export function useRecorderEngine({
         setCountdownValue(remaining);
       }
     }, 1000);
-  }, [beginMediaRecording]);
+  }, [beginMediaRecording, onNotify, t.toastSelectSourceFirst]);
 
   const pauseOrResume = useCallback(() => {
     const rec = recorderRef.current;
@@ -480,6 +678,20 @@ export function useRecorderEngine({
   const discardRecording = useCallback(() => {
     stopRecordingInternal(true);
   }, [stopRecordingInternal]);
+
+  const addMarker = useCallback(() => {
+    if (statusRef.current !== 'recording' && statusRef.current !== 'paused') {
+      return;
+    }
+    const nextMarker: ClipMarker = {
+      id: `mk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timeSec: Number(elapsedSecRef.current.toFixed(1)),
+      label: `#${markersRef.current.length + 1}`,
+    };
+    markersRef.current = [...markersRef.current, nextMarker];
+    setMarkers(markersRef.current);
+    onNotify('info', t.toastMarkerAdded);
+  }, [onNotify, t.toastMarkerAdded]);
 
   const takeSnapshot = useCallback(() => {
     const canvas = canvasRef.current;
@@ -522,26 +734,41 @@ export function useRecorderEngine({
       ? estimateRecordingSizeBytes(elapsedSec, settings.bitrateMbps)
       : 0;
 
+  const autoStopRemainingSec =
+    (status === 'recording' || status === 'paused') && settings.autoStopMinutes > 0
+      ? Math.max(0, settings.autoStopMinutes * 60 - elapsedSec)
+      : null;
+
   return {
     status,
+    captureMode,
     countdownValue,
     elapsedSec,
+    autoStopRemainingSec,
     estimatedBytes,
     activeCodec,
     canvasSize,
+    sourceNativeDims: nativeDims,
     hasLiveScreen,
     hasLiveWebcam,
     hasLiveMic,
+    hasActiveSource,
+    devices,
+    markers,
     screenVideoRef,
     webcamVideoRef,
+    refreshDevices,
     requestScreenCapture,
+    startWebcamOnlyMode,
     stopScreenCapture,
+    stopAllSources,
     toggleWebcam,
     toggleMic,
     startRecording,
     pauseOrResume,
     stopRecording,
     discardRecording,
+    addMarker,
     takeSnapshot,
   };
 }

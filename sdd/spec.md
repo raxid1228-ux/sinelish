@@ -1,111 +1,84 @@
 # Technical Specification — ProScreen Studio Pro
 
 **تەۋەلىكى:** زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI)  
-**نەشرى:** `v1.0.0`
+**نەشرى:** `v1.1.0`
 
 ---
 
 ## 1. سىستېما قۇرۇلمىسى (System Architecture)
 
-ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (100% Client-Side SPA) ئىجرا بولىدىغان React + TypeScript + HTML5 Canvas + Web Audio API قوللىنىشچان پروگراممىسىدۇر.
+ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (100% Client-Side SPA + Optional Offline Electron Shell) ئىجرا بولىدىغان React + TypeScript + HTML5 Canvas + Web Audio API قوللىنىشچان پروگراممىسىدۇر.
 
 ```
-[getDisplayMedia (Screen + Sys Audio)] ─┐
-[getUserMedia (Webcam + Microphone)]   ─┼─► [Canvas 2D Compositor (30/60fps)]
-[Studio Effects / Annotations / UI]    ─┘         │
-                                                  ▼
-                                    canvas.captureStream(fps)
-                                                  │
-[Web Audio API AudioContext]                      ▼
-  ├─ System Gain (0-150%) ──┐         [Combined MediaStream]
-  ├─ Mic Gain (0-150%)    ──┼─► MediaStreamAudioDestinationNode
-  └─ AnalyserNode (VU)    ──┘                     │
-                                                  ▼
-                                        [MediaRecorder API]
-                                   (MP4 preferred / WebM VP9)
-                                                  │
-                                                  ▼
-                                   [In-Memory Blob + Thumbnail]
-                                     ├─ Session Library Sidebar
-                                     ├─ Instant Preview & Quick Trimmer
-                                     └─ Direct Local Download
-```
-
----
-
-## 2. تېخنىكا تاللاش (Technology Stack)
-
-- **UI Framework:** React 19 + TypeScript (Strict static typing, zero `any` leaks).
-- **Styling:** Tailwind CSS v4 (`@import "tailwindcss";` + `@custom-variant dark`), zero external CDN stylesheets or webfont network calls.
-- **Icons:** `lucide-react` (bundled locally into the JS chunk — works 100% offline).
-- **Media Pipelines:** Native Browser Web APIs only (`MediaDevices`, `CanvasRenderingContext2D`, `Web Audio API`, `FontFace API`, `MediaRecorder`).
-- **Build & Test:** Vite 8 + TypeScript + Node built-in `node:test` runner via `tsx`.
-
----
-
-## 3. ھۆججەت قۇرۇلمىسى (Directory Structure)
-
-```
-/
-├── README.md
-├── CHANGELOG.md
-├── sdd/
-│   ├── prd.md
-│   ├── spec.md
-│   └── adr.md
-├── src/
-│   ├── types/studio.ts           # Domain types & defaults
-│   ├── i18n/translations.ts      # Uyghur (RTL) & English (LTR) dictionaries
-│   ├── utils/
-│   │   ├── studioMath.ts         # Pure math, codec picker, formatters, JSON validation
-│   │   ├── localLogger.ts        # Zero-PII local structured diagnostic logger
-│   │   └── canvasRenderer.ts     # Stateless 2D canvas compositing pipeline
-│   ├── hooks/
-│   │   ├── useAudioMixer.ts      # Web Audio API mixer + VU meter
-│   │   └── useRecorderEngine.ts  # Capture, MediaRecorder, Snapshot, Trimmer export
-│   ├── components/
-│   │   ├── ErrorBoundary.tsx     # Zero-crash Uyghur/English fallback UI
-│   │   ├── TopBar.tsx            # Brand, live REC status, Language/Theme/About
-│   │   ├── StudioCanvas.tsx      # Interactive canvas preview + workflow bar
-│   │   ├── AnnotationToolbar.tsx # Pen, Arrow, Rect, Laser, Zoom, Lower-Third, Colors
-│   │   ├── InspectorPanel.tsx    # Tabbed settings (Audio, Frame/PiP/Effects, Brand/Font)
-│   │   ├── SessionLibrary.tsx    # Recorded clips sidebar with rename/play/download/delete
-│   │   ├── TrimmerModal.tsx      # Video preview, speed, Start/End trim & export
-│   │   ├── AboutModal.tsx        # UyghurAI info, shortcuts, JSON backup/restore, logs
-│   │   └── ToastContainer.tsx    # Accessible alert toasts
-│   ├── App.tsx
-│   ├── index.css
-│   └── main.tsx
-└── tests/
-    ├── test-plan.md
-    ├── test-cases.md
-    ├── test-report.md
-    ├── unit/studio-engine.test.ts
-    ├── integration/i18n-and-state.test.ts
-    └── security/static-audit.test.ts
+[Capture Source Selection (Clean Launchpad — No Demo Screen)]
+  ├─ Browser: navigator.mediaDevices.getDisplayMedia()
+  ├─ Desktop (Electron): desktopCapturer IPC Source Picker Modal
+  └─ Webcam-Only: navigator.mediaDevices.getUserMedia({ video: deviceId })
+           │
+           ▼
+[Optional Interactive Region Crop Selector (x, y, w, h in normalized 0..1)]
+           │
+           ▼
+[Canvas 2D Compositor (16:9 / 9:16 / 1:1 / 4:3, 30/60fps)]
+  ├─ Studio Frame (Gradients / Custom Image / Padding / Radius)
+  ├─ Cropped Screen or Full Webcam + Smooth Zoom & Pan
+  ├─ Live Annotations + Laser Pointer + Click Ripples + Spotlight
+  ├─ Keystroke HUD Overlay (fades out over 1.6s)
+  ├─ Webcam PiP + Custom Watermark + Animated Lower-Third
+           │
+           ▼
+[canvas.captureStream(fps) + Web Audio API Mixer] ─► [MediaRecorder API]
+                                                          │
+                                          ┌───────────────┴───────────────┐
+                                          ▼                               ▼
+                                [Auto-Stop Timer]               [Chapter Markers (Alt+K)]
+                                          └───────────────┬───────────────┘
+                                                          ▼
+                                            [Session Library & Quick Trimmer]
 ```
 
 ---
 
-## 4. سانلىق مەلۇمات ئېقىمى ۋە يەرلىك ساقلاش (Data Flow & Local Storage)
+## 2. `v1.1.0` يېڭى مودۇل ۋە تېخنىكىلىق لايىھىلەر (New Technical Designs)
 
-1. **تەڭشەكلەر (`localStorage` key: `uyghurai_proscreen_settings_v1`):**
-   - تىل (`ug`/`en`)، كۆرۈنۈش (`dark`/`light`)، ئېنىقلىق، FPS، بىت سۈرئىتى، تەتۈر ساناش، رامكا رەڭگى، PiP تەڭشىكى، ماركا تېكىستى، تۆۋەنكى لېنتا تېكىستى، ئاۋاز كۈچەيتىش.
-   - JSON چىقىرىش/كىرگۈزۈش قاتتىق سىخېما تەكشۈرۈشى (`validateImportedSettings`) ئارقىلىق ئېلىپ بېرىلىدۇ.
-2. **سىن ھۆججەتلىرى (Session Memory):**
-   - `Blob` ۋە `URL.createObjectURL` ئارقىلىق توركۆرگۈچنىڭ يەرلىك ئىچكى ساقلىغۇچىدا تۇرىدۇ؛ ئۆچۈرۈلگەندە ياكى بەت يېپىلغاندا دەرھال `URL.revokeObjectURL` قىلىنىدۇ.
-3. **يەرلىك خاتىرىلەش (`localStorage` key: `uyghurai_proscreen_logs_v1`):**
-   - ئەڭ كۆپ بولغاندا 100 قۇر قۇرۇلمىلىق خاتىرە ساقلايدۇ، بارلىق يول/توكېن/شەخسىي ئۇچۇر ئېھتىماللىقلىرىنى سۈزۈۋېتىدۇ، سىرتقا ھەرگىز يوللىمايدۇ.
+### 2.1 سىناق ئېكرانىنى چىقىرىۋېتىش ۋە پاكىز باشلىنىش تاختىسى
+- `canvasRenderer.ts` دىن تەقلىدىي IDE/سىناق ئېكرانى (`drawStudioDemoScene`) پۈتۈنلەي ئۆچۈرۈلدى.
+- ھېچقانداق سىن مەنبەسى ئۇلانمىغان ھالەتتە (`!hasLiveScreen && !isWebcamOnlyActive`), `StudioCanvas` ئۈستىدە پاكىز مەنبە تاللاش تاختىسى كۆرۈنىدۇ:
+  1. **ئېكران / كۆزنەك / بەتكۈچ تاللاش** (توركۆرگۈچتە `getDisplayMedia`، Electron دا يەرلىك `SourcePickerModal`).
+  2. **دائىرە تاللاپ سىنغا ئېلىش** (ئېكران ئۇلانغاندىن كېيىن بىۋاسىتە دائىرە تاللاش ھالىتىنى ئاچىدۇ).
+  3. **پەقەت كامېرا سىنغا ئېلىش** (`captureMode = 'webcam-only'`، `getUserMedia` ئېقىمىنى ئاساسىي Canvas قا چىقىرىدۇ).
+
+### 2.2 دائىرە تاللاپ سىنغا ئېلىش ماتورى (Region / Area Capture Pipeline)
+- **سانلىق مەلۇمات قۇرۇلمىسى:** `CaptureRegion { enabled: boolean; x: number; y: number; width: number; height: number }` (0..1 نورماللاشتۇرۇلغان كوئوردىنات).
+- **تەھرىرلەش ھالىتى (`isSelectingRegion`):**
+  - مەنبە ئېكراننى تولۇق كۆرسىتىپ، سىرتىنى يېرىم سۈزۈك قاراڭغۇ پەردە بىلەن يېپىپ، تاللانغان رايوننى يورۇق كۆك رامكا ۋە 4 بۇلۇڭ تۇتقۇچى بىلەن كۆرسىتىدۇ.
+  - نىسبەت تېز تاللاش (`Free`, `16:9`, `9:16`, `4:3`, `1:1`) ۋە جانلىق پىكسېل چوڭلۇقى (`W × H`) كۆرسىتىلىدۇ.
+  - «جەزملەش» نى باسقاندا `canvasRenderer.ts` سىن مەنبەسىنى `computeRegionCropRect()` ئارقىلىق پەقەت شۇ `(sx, sy, sw, sh)` دائىرىسىدىن كېسىپ سىزىدۇ؛ نەتىجىدە چىقىرىلغان سىندا پەقەت تاللانغان رايونلا كۆرۈنىدۇ.
+
+### 2.3 چىقىرىش نىسبىتى (Aspect Ratio Presets)
+- `resolveCanvasDimensions(preset, aspectRatio, nativeW, nativeH)`:
+  - `16:9` (1920×1080 / 1280×720)
+  - `9:16` (1080×1920 / 720×1280 — قىسقا سىن/Reels/Shorts)
+  - `1:1` (1080×1080 / 720×720 — چاسا)
+  - `4:3` (1440×1080 / 960×720)
+
+### 2.4 ئۈسكۈنە تاللاش (Media Device Selection)
+- `navigator.mediaDevices.enumerateDevices()` ئارقىلىق `audioinput` ۋە `videoinput` تىزىملىكىنى ئوقۇپ، تاللانغان `deviceId` نى `getUserMedia({ audio: { deviceId: { exact } } })` ۋە `video: { deviceId: { exact } }` قا بېرىدۇ؛ `devicechange` ھادىسىسىدە ئاپتوماتىك يېڭىلىنىدۇ.
+
+### 2.5 كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD)
+- `window` `keydown` تىڭشىغۇچى ئارقىلىق ئىشلەتكۈچى باسقان كۇنۇپكا بىرىكمىلىرىنى (`formatKeystrokeEvent`) قېلىپلاشتۇرۇپ، پارول/كىرگۈزۈش رامكىسى (`INPUT`/`TEXTAREA`) ئىچىدە مەخپىيەتلىك ئۈچۈن ئاپتوماتىك توختىتىدۇ، ھەمدە Canvas نىڭ تۆۋەنكى ئوتتۇرىسىدا 1.6 سېكۇنت كۆرسىتىپ سىلىق غايىب قىلىدۇ.
+
+### 2.6 ۋاقىتلىق ئاپتوماتىك توختىتىش ۋە سىن بۆلەك بەلگىسى (Auto-Stop & Chapter Markers)
+- **Auto-Stop:** `autoStopMinutes` (`0 | 1 | 5 | 15 | 30`). سىنغا ئېلىش ۋاقتى تەڭشەلگەن چەككە يەتكەندە `stopRecording()` ئاپتوماتىك چاقىرىلىپ سىن بىخەتەر ساقلىنىدۇ.
+- **Chapter Markers (`Alt + K`):** ھەر بىر `RecordedClip` تەركىبىدە `markers: ClipMarker[]` (`{ id, timeSec, label }`) ساقلىنىدۇ؛ `TrimmerModal` دا بۆلەك بەلگىلىرىنى چېكىپ بىۋاسىتە شۇ ۋاقىتقا سەكرىگىلى ياكى Trim Start/End قىلىپ بېكىتكىلى بولىدۇ.
+
+### 2.7 Electron ئۈستەل يۈزى ئېكران/كۆزنەك تاللىغۇچى (Desktop Source Picker IPC)
+- `electron/main.cjs` ئىچىدە `ipcMain.handle('proscreen:get-sources')` ۋە `ipcMain.handle('proscreen:select-source')` قوشۇلۇپ، `electron/preload.cjs` ئارقىلىق `window.proScreenDesktop` غا بىخەتەر (`contextIsolation: true`) ئۇلىنىدۇ. ئىشلەتكۈچى كۆپ ئېكران ياكى پروگرامما كۆزنىكىنى كىچىك رەسىم بىلەن تاللىيالايدۇ.
 
 ---
 
-## 5. بىخەتەرلىك مودېلى (Threat Model & Hardening)
+## 3. بىخەتەرلىك مودېلى (Security & Privacy Model)
 
-| تەھدىت (Threat) | مۇداپىئە تەدبىرى (Mitigation) |
-|---|---|
-| سىرتقا ئۇچۇر ئېقىپ كېتىش (Data Exfiltration) | كودتا ھېچقانداق `fetch`، `XMLHttpRequest`، `WebSocket` ياكى سىرتقى URL يوق؛ ستاتىك تېست ئارقىلىق دەلىللىنىدۇ. |
-| خىتاي API / CDN باغلىنىشى | بارلىق كۇتۇپخانا ۋە ئىكونكىلار يەرلىك بوغچىلانغان؛ تاشقى فونت CDN ئىشلىتىلمەيدۇ. |
-| XSS / كود سىڭدۈرۈش | `dangerouslySetInnerHTML`، `eval`، `new Function` قەتئىي چەكلەنگەن؛ بارلىق تېكىستلەر React ياكى Canvas `fillText` ئارقىلىق بىخەتەر سىزىلىدۇ. |
-| بۇزۇلغان JSON تەڭشەك ھۆججىتى | كىرگۈزۈلگەن JSON قاتتىق تىپ، چەك (range clamp) ۋە ئاق تىزىملىك (allowlist) بىلەن سۈزۈلىدۇ. |
-| ئىچكى ساقلىغۇچ ئېقىپ كېتىش (Memory Leak) | `useEffect` تازىلاش فۇنكسىيەسىدە `cancelAnimationFrame`، `track.stop()`، `audioCtx.close()` ۋە `URL.revokeObjectURL()` قاتتىق ئىجرا قىلىنىدۇ. |
-| توركۆرگۈچ «ھەمبەھىرلەشنى توختىتىش» كۇنۇپكىسى | `videoTrack.onended` تىڭشىغۇچى سىنغا ئېلىشنى بىخەتەر ئاخىرلاشتۇرۇپ ساقلايدۇ. |
+- كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD) `INPUT` / `TEXTAREA` / `contentEditable` ئىچىدە ئاپتوماتىك ئېتىلىپ، شەخسىي تېكىست ياكى پاروللارنىڭ سىنغا چۈشۈپ قېلىشىنىڭ ئالدىنى ئالىدۇ.
+- Electron `desktopCapturer` پەقەت ئىشلەتكۈچىنىڭ بىۋاسىتە بۇيرۇقى بىلەن ئىشلەيدۇ، بارلىق سىرتقى URL ۋە يېڭى كۆزنەكلەر چەكلەنگەن.
+- %100 تورسىز، نۆل سىرتقا ئۇلىنىش، خىتاي API/CDN/AI مودېللىرى نۆل.

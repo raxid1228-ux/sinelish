@@ -1,5 +1,37 @@
-const { app, BrowserWindow, desktopCapturer, session } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, session } = require('electron');
 const path = require('path');
+
+let selectedDesktopSourceId = null;
+
+function registerDesktopIpcHandlers() {
+  ipcMain.handle('proscreen:get-sources', async () => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen', 'window'],
+        thumbnailSize: { width: 320, height: 180 },
+        fetchWindowIcons: false,
+      });
+
+      return sources.map((src) => ({
+        id: src.id,
+        name: src.name,
+        thumbnailDataUrl: src.thumbnail.toDataURL(),
+        kind: src.id.startsWith('screen:') ? 'screen' : 'window',
+      }));
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('proscreen:select-source', (_event, sourceId) => {
+    if (typeof sourceId === 'string' && sourceId.length > 0 && sourceId.length <= 128) {
+      selectedDesktopSourceId = sourceId;
+      return true;
+    }
+    selectedDesktopSourceId = null;
+    return false;
+  });
+}
 
 function createMainWindow() {
   const mainWindow = new BrowserWindow({
@@ -26,15 +58,19 @@ function createMainWindow() {
     }
   });
 
-  // Enable native getDisplayMedia() screen & loopback audio capture in Electron
+  // Enable native getDisplayMedia() screen/window + loopback audio capture using user-picked source
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
     try {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
-      if (sources.length > 0) {
-        callback({ video: sources[0], audio: 'loopback' });
-      } else {
+      if (sources.length === 0) {
         callback({});
+        return;
       }
+      const chosen =
+        (selectedDesktopSourceId && sources.find((s) => s.id === selectedDesktopSourceId)) ||
+        sources[0];
+      selectedDesktopSourceId = null;
+      callback({ video: chosen, audio: 'loopback' });
     } catch {
       callback({});
     }
@@ -52,6 +88,7 @@ function createMainWindow() {
 }
 
 app.whenReady().then(() => {
+  registerDesktopIpcHandlers();
   createMainWindow();
 
   app.on('activate', () => {

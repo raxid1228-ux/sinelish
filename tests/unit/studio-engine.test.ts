@@ -2,16 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeCornerRect,
+  computeRegionCropRect,
   computeZoomViewport,
+  createAspectRegionPreset,
   estimateRecordingSizeBytes,
   formatFileSize,
+  formatKeystrokeLabel,
   formatShortTime,
   formatTimecode,
   generateTimestampFilename,
+  normalizeRegionRect,
   normalizeTrimRange,
   resolveCanvasDimensions,
   sanitizeAudioGain,
   selectBestCodec,
+  sortClipMarkers,
   stepZoomState,
   validateImportedSettings,
 } from '../../src/utils/studioMath';
@@ -30,11 +35,17 @@ test('TC-U01: selectBestCodec prefers native MP4 and falls back to WebM VP9/WebM
   assert.equal(fallback.extension, 'webm');
 });
 
-test('TC-U02: resolveCanvasDimensions handles 720p, 1080p, and even native sizing', () => {
+test('TC-U02: resolveCanvasDimensions handles 720p, 1080p, native, and aspect ratio presets', () => {
   assert.deepEqual(resolveCanvasDimensions('720p'), { width: 1280, height: 720 });
   assert.deepEqual(resolveCanvasDimensions('1080p'), { width: 1920, height: 1080 });
   assert.deepEqual(resolveCanvasDimensions('native', 1365, 767), { width: 1366, height: 768 });
   assert.deepEqual(resolveCanvasDimensions('native', 5000, 3000), { width: 3840, height: 2160 });
+
+  // Vertical 9:16, Square 1:1, Classic 4:3
+  assert.deepEqual(resolveCanvasDimensions('1080p', 1920, 1080, '9:16'), { width: 1080, height: 1920 });
+  assert.deepEqual(resolveCanvasDimensions('720p', 1920, 1080, '9:16'), { width: 720, height: 1280 });
+  assert.deepEqual(resolveCanvasDimensions('1080p', 1920, 1080, '1:1'), { width: 1080, height: 1080 });
+  assert.deepEqual(resolveCanvasDimensions('1080p', 1920, 1080, '4:3'), { width: 1440, height: 1080 });
 });
 
 test('TC-U03: smooth zoom spring converges and keeps crop strictly within bounds', () => {
@@ -58,7 +69,6 @@ test('TC-U03: smooth zoom spring converges and keeps crop strictly within bounds
   assert.ok(crop.x + crop.width <= 1920 + 0.01);
   assert.ok(crop.y + crop.height <= 1080 + 0.01);
 
-  // Deactivate zoom and ensure it returns to 1.0
   zoom.active = false;
   for (let i = 0; i < 80; i++) {
     zoom = stepZoomState(zoom, 1 / 60);
@@ -79,7 +89,6 @@ test('TC-U04: timecode, short time, file size, and bitrate estimation format acc
   assert.equal(formatFileSize(2048), '2.0 KB');
   assert.equal(formatFileSize(5 * 1024 * 1024), '5.0 MB');
 
-  // 8 Mbps + 128 kbps for 10 seconds = 10.16 MB
   const bytes = estimateRecordingSizeBytes(10, 8, 128);
   assert.equal(bytes, 10_160_000);
 });
@@ -113,18 +122,80 @@ test('TC-U06: corner positioning, audio gain, timestamp filename, and settings v
   const sanitized = validateImportedSettings({
     language: 'en',
     theme: 'light',
+    aspectRatio: '9:16',
+    autoStopMinutes: 15,
     fps: 30,
     bitrateMbps: 15,
     audio: { micGain: 999, micMuted: true },
     watermark: { opacity: 2, text: 'UyghurAI' },
     lowerThird: { accentColor: 'javascript:alert(1)', title: 'Test' },
+    cursor: { keystrokeHudEnabled: false },
   });
   assert.ok(sanitized);
   assert.equal(sanitized.language, 'en');
   assert.equal(sanitized.theme, 'light');
+  assert.equal(sanitized.aspectRatio, '9:16');
+  assert.equal(sanitized.autoStopMinutes, 15);
   assert.equal(sanitized.fps, 30);
   assert.equal(sanitized.audio.micGain, 150);
   assert.equal(sanitized.watermark.opacity, 10);
-  // Malicious color string rejected -> keeps safe default
+  assert.equal(sanitized.cursor.keystrokeHudEnabled, false);
   assert.equal(sanitized.lowerThird.accentColor, DEFAULT_STUDIO_SETTINGS.lowerThird.accentColor);
+});
+
+test('TC-U07: region normalization, exact pixel cropping, and aspect region presets stay in bounds', () => {
+  // Inverted drag coordinates normalize properly
+  const norm = normalizeRegionRect(0.8, 0.7, 0.2, 0.1, 0.08);
+  assert.deepEqual(norm, { x: 0.2, y: 0.1, width: 0.6, height: 0.6 });
+
+  // Too-small drag enforces minimum size
+  const tiny = normalizeRegionRect(0.5, 0.5, 0.51, 0.51, 0.08);
+  assert.ok(tiny.width >= 0.08 && tiny.height >= 0.08);
+
+  // Disabled region returns full source dimensions
+  const fullCrop = computeRegionCropRect(1920, 1080, {
+    enabled: false,
+    x: 0.25,
+    y: 0.25,
+    width: 0.5,
+    height: 0.5,
+  });
+  assert.deepEqual(fullCrop, { x: 0, y: 0, width: 1920, height: 1080 });
+
+  // Enabled region computes exact integer crop rect
+  const halfCrop = computeRegionCropRect(1920, 1080, {
+    enabled: true,
+    x: 0.25,
+    y: 0.25,
+    width: 0.5,
+    height: 0.5,
+  });
+  assert.deepEqual(halfCrop, { x: 480, y: 270, width: 960, height: 540 });
+
+  // Aspect preset 9:16 inside 16:9 stays centered and bounded
+  const portraitPreset = createAspectRegionPreset(1920, 1080, '9:16');
+  assert.equal(portraitPreset.enabled, true);
+  assert.ok(portraitPreset.x >= 0 && portraitPreset.x + portraitPreset.width <= 1);
+  assert.ok(portraitPreset.y >= 0 && portraitPreset.y + portraitPreset.height <= 1);
+  const portraitPx = computeRegionCropRect(1920, 1080, portraitPreset);
+  const ratio = portraitPx.width / portraitPx.height;
+  assert.ok(Math.abs(ratio - 9 / 16) < 0.02, `expected ~0.5625 ratio, got ${ratio}`);
+});
+
+test('TC-U08: keystroke HUD label formatting and chapter marker sorting work accurately', () => {
+  assert.equal(formatKeystrokeLabel({ key: 'Control', ctrlKey: true }), null);
+  assert.equal(formatKeystrokeLabel({ key: 'Shift', shiftKey: true }), null);
+  assert.equal(formatKeystrokeLabel({ key: 's', ctrlKey: true }), 'Ctrl + S');
+  assert.equal(formatKeystrokeLabel({ key: ' ', altKey: true }), 'Alt + Space');
+  assert.equal(formatKeystrokeLabel({ key: 'ArrowUp', shiftKey: true }), 'Shift + ↑');
+
+  const sorted = sortClipMarkers([
+    { id: 'm2', timeSec: 18.4, label: '#2' },
+    { id: 'm1', timeSec: 4.2, label: '#1' },
+    { id: 'm3', timeSec: 32.0, label: '#3' },
+  ]);
+  assert.deepEqual(
+    sorted.map((m) => m.id),
+    ['m1', 'm2', 'm3']
+  );
 });

@@ -4,6 +4,7 @@ import { AnnotationToolbar } from './components/AnnotationToolbar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SessionLibrary } from './components/SessionLibrary';
+import { SourcePickerModal } from './components/SourcePickerModal';
 import { StudioCanvas } from './components/StudioCanvas';
 import { ToastContainer } from './components/ToastContainer';
 import { TopBar } from './components/TopBar';
@@ -15,8 +16,12 @@ import {
   ANNOTATION_COLORS,
   AnnotationItem,
   AnnotationTool,
+  CaptureRegion,
   ClickRipple,
+  DEFAULT_CAPTURE_REGION,
   DEFAULT_STUDIO_SETTINGS,
+  DesktopCaptureSource,
+  KeystrokeItem,
   LaserPoint,
   Point2D,
   RecordedClip,
@@ -28,6 +33,7 @@ import { renderStudioFrame } from './utils/canvasRenderer';
 import { appendLocalLog, clearLocalLogs, readLocalLogs } from './utils/localLogger';
 import {
   clamp,
+  formatKeystrokeLabel,
   generateTimestampFilename,
   stepZoomState,
   validateImportedSettings,
@@ -58,16 +64,29 @@ function StudioWorkspace() {
   const [aboutOpen, setAboutOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
+  // Region capture state
+  const [region, setRegion] = useState<CaptureRegion>(DEFAULT_CAPTURE_REGION);
+  const [isSelectingRegion, setIsSelectingRegion] = useState<boolean>(false);
+
+  // Electron native desktop source picker state
+  const [sourcePickerOpen, setSourcePickerOpen] = useState<boolean>(false);
+  const [sourcePickerLoading, setSourcePickerLoading] = useState<boolean>(false);
+  const [desktopSources, setDesktopSources] = useState<DesktopCaptureSource[]>([]);
+  const pendingRegionFlowRef = useRef<boolean>(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const customBgImageRef = useRef<HTMLImageElement | null>(null);
   const watermarkLogoImageRef = useRef<HTMLImageElement | null>(null);
 
   // Real-time interactive refs for 60fps canvas loop (zero React setState inside rAF)
   const settingsRef = useRef(settings);
+  const regionRef = useRef<CaptureRegion>(region);
+  const isSelectingRegionRef = useRef<boolean>(false);
   const annotationsRef = useRef<AnnotationItem[]>([]);
   const activeAnnotationRef = useRef<AnnotationItem | null>(null);
   const laserPointsRef = useRef<LaserPoint[]>([]);
   const ripplesRef = useRef<ClickRipple[]>([]);
+  const keystrokesRef = useRef<KeystrokeItem[]>([]);
   const pointerPosRef = useRef<Point2D | null>(null);
   const lowerThirdProgressRef = useRef<number>(settings.lowerThird.visible ? 1 : 0);
   const zoomStateRef = useRef<ZoomState>({
@@ -106,7 +125,6 @@ function StudioWorkspace() {
       html.classList.remove('dark');
     }
 
-    // Update CSS font stack when custom Uyghur font is loaded
     const baseStack =
       "'UKIJ Tuz', 'Alkatip Asliye', 'Alkatip Tor', 'Bahij TheSansArabic', 'Microsoft Uighur', 'Segoe UI', system-ui, -apple-system, sans-serif";
     html.style.setProperty(
@@ -114,7 +132,6 @@ function StudioWorkspace() {
       settings.customFontName ? `'${settings.customFontName}', ${baseStack}` : baseStack
     );
 
-    // Persist lightweight settings (skip large data URLs to stay well within localStorage quota)
     try {
       const toSave: StudioSettings = {
         ...settings,
@@ -130,7 +147,14 @@ function StudioWorkspace() {
     }
   }, [settings]);
 
-  // Keep zoom target scale synchronized with zoomLevel & active toggle
+  useEffect(() => {
+    regionRef.current = region;
+  }, [region]);
+
+  useEffect(() => {
+    isSelectingRegionRef.current = isSelectingRegion;
+  }, [isSelectingRegion]);
+
   useEffect(() => {
     zoomStateRef.current.active = zoomActive;
     zoomStateRef.current.targetScale = settings.zoomLevel;
@@ -185,21 +209,36 @@ function StudioWorkspace() {
     onClipCreated: handleClipCreated,
   });
 
+  // Reset region overlay if screen is disconnected
+  useEffect(() => {
+    if (!recorder.hasLiveScreen) {
+      setIsSelectingRegion(false);
+    }
+  }, [recorder.hasLiveScreen]);
+
   // Sync live state refs for the canvas animation loop
   const liveRefs = useRef({
     hasLiveScreen: false,
     hasLiveWebcam: false,
+    captureMode: recorder.captureMode,
     isRecording: false,
     countdownValue: null as number | null,
   });
   useEffect(() => {
     liveRefs.current.hasLiveScreen = recorder.hasLiveScreen;
     liveRefs.current.hasLiveWebcam = recorder.hasLiveWebcam;
+    liveRefs.current.captureMode = recorder.captureMode;
     liveRefs.current.isRecording = recorder.status !== 'idle';
     liveRefs.current.countdownValue = recorder.countdownValue;
-  }, [recorder.hasLiveScreen, recorder.hasLiveWebcam, recorder.status, recorder.countdownValue]);
+  }, [
+    recorder.hasLiveScreen,
+    recorder.hasLiveWebcam,
+    recorder.captureMode,
+    recorder.status,
+    recorder.countdownValue,
+  ]);
 
-  // Master Canvas 2D Compositing Loop (adaptive low-footprint pacing when idle, full FPS when active)
+  // Master Canvas 2D Compositing Loop
   useEffect(() => {
     let rafId = 0;
     let lastRenderTime = 0;
@@ -222,13 +261,14 @@ function StudioWorkspace() {
         activeAnnotationRef.current !== null ||
         laserPointsRef.current.length > 0 ||
         ripplesRef.current.length > 0 ||
+        keystrokesRef.current.length > 0 ||
         isZoomSettling ||
         (settingsRef.current.lowerThird.visible && lowerThirdProgressRef.current < 0.999) ||
         (!settingsRef.current.lowerThird.visible && lowerThirdProgressRef.current > 0.001);
 
       const targetIntervalMs = isActiveMotion
         ? 1000 / Math.max(24, settingsRef.current.fps)
-        : 140; // gentle low-CPU idle preview
+        : 180;
 
       if (lastRenderTime !== 0 && now - lastRenderTime < targetIntervalMs) {
         return;
@@ -237,10 +277,8 @@ function StudioWorkspace() {
       const dtSec = lastRenderTime === 0 ? 1 / 60 : clamp((now - lastRenderTime) / 1000, 0.001, 0.1);
       lastRenderTime = now;
 
-      // Step smooth zoom interpolation
       zoomStateRef.current = stepZoomState(zoomStateRef.current, dtSec);
 
-      // Step lower-third slide animation (smooth ~280ms)
       const targetLt = settingsRef.current.lowerThird.visible ? 1 : 0;
       const ltStep = dtSec * 3.8;
       if (lowerThirdProgressRef.current < targetLt) {
@@ -249,12 +287,14 @@ function StudioWorkspace() {
         lowerThirdProgressRef.current = Math.max(0, lowerThirdProgressRef.current - ltStep);
       }
 
-      // Prune expired laser points (> 850ms) and ripples (> 700ms)
       if (laserPointsRef.current.length > 0) {
         laserPointsRef.current = laserPointsRef.current.filter((p) => now - p.timestamp <= 850);
       }
       if (ripplesRef.current.length > 0) {
         ripplesRef.current = ripplesRef.current.filter((r) => now - r.startTime <= 700);
+      }
+      if (keystrokesRef.current.length > 0) {
+        keystrokesRef.current = keystrokesRef.current.filter((k) => now - k.timestamp <= 1650);
       }
 
       const canvas = canvasRef.current;
@@ -266,6 +306,9 @@ function StudioWorkspace() {
           height: canvas.height,
           nowMs: now,
           settings: settingsRef.current,
+          captureMode: liveRefs.current.captureMode,
+          region: regionRef.current,
+          isSelectingRegion: isSelectingRegionRef.current,
           screenVideo: recorder.screenVideoRef.current,
           hasLiveScreen: liveRefs.current.hasLiveScreen,
           webcamVideo: recorder.webcamVideoRef.current,
@@ -277,6 +320,7 @@ function StudioWorkspace() {
           activeAnnotation: activeAnnotationRef.current,
           laserPoints: laserPointsRef.current,
           ripples: ripplesRef.current,
+          keystrokes: keystrokesRef.current,
           pointerPos: pointerPosRef.current,
           lowerThirdProgress: lowerThirdProgressRef.current,
           countdownValue: liveRefs.current.countdownValue,
@@ -288,7 +332,7 @@ function StudioWorkspace() {
     return () => cancelAnimationFrame(rafId);
   }, [recorder.screenVideoRef, recorder.webcamVideoRef]);
 
-  // Revoke all recorded clip blob URLs on unmount to prevent memory leaks
+  // Revoke all recorded clip blob URLs on unmount
   const clipsRef = useRef<RecordedClip[]>([]);
   useEffect(() => {
     clipsRef.current = clips;
@@ -299,9 +343,39 @@ function StudioWorkspace() {
     };
   }, []);
 
-  // Global Keyboard Shortcuts: Alt+R, Alt+P, Alt+M, Alt+Z, Alt+L
+  // Global Keyboard Shortcuts (Alt+R, Alt+P, Alt+M, Alt+Z, Alt+L, Alt+K) + Privacy-Safe Keystroke HUD
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTextInput = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+
+      // Record keystroke badge for HUD only when NOT typing inside form inputs
+      if (!isTextInput && settingsRef.current.cursor.keystrokeHudEnabled) {
+        const label = formatKeystrokeLabel({
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          altKey: e.altKey,
+          shiftKey: e.shiftKey,
+          metaKey: e.metaKey,
+        });
+        if (label) {
+          keystrokesRef.current = [
+            ...keystrokesRef.current.slice(-4),
+            {
+              id: `ks_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              label,
+              timestamp: performance.now(),
+            },
+          ];
+        }
+      }
+
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       const key = e.key.toLowerCase();
 
@@ -331,12 +405,70 @@ function StudioWorkspace() {
           ...prev,
           lowerThird: { ...prev.lowerThird, visible: !prev.lowerThird.visible },
         }));
+      } else if (key === 'k') {
+        e.preventDefault();
+        recorder.addMarker();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [recorder]);
+
+  // Electron desktop source picker loader
+  const fetchDesktopSources = useCallback(async () => {
+    if (!window.proScreenDesktop?.getDesktopSources) return;
+    setSourcePickerLoading(true);
+    try {
+      const list = await window.proScreenDesktop.getDesktopSources();
+      setDesktopSources(list);
+    } catch {
+      setDesktopSources([]);
+    } finally {
+      setSourcePickerLoading(false);
+    }
+  }, []);
+
+  const initiateScreenSelection = useCallback(
+    async (openRegionAfter: boolean) => {
+      pendingRegionFlowRef.current = openRegionAfter;
+
+      // In Electron desktop build, show native live-thumbnail Screen/Window picker first
+      if (window.proScreenDesktop?.getDesktopSources) {
+        setSourcePickerOpen(true);
+        await fetchDesktopSources();
+        return;
+      }
+
+      // In standard browsers, use native getDisplayMedia() OS picker directly
+      const ok = await recorder.requestScreenCapture(
+        undefined,
+        openRegionAfter ? 'region' : 'screen'
+      );
+      if (ok && openRegionAfter) {
+        setRegion((prev) => ({ ...prev, enabled: true }));
+        setIsSelectingRegion(true);
+      } else if (ok) {
+        setIsSelectingRegion(false);
+      }
+    },
+    [fetchDesktopSources, recorder]
+  );
+
+  const handleDesktopSourcePicked = async (sourceId: string) => {
+    setSourcePickerOpen(false);
+    const openRegionAfter = pendingRegionFlowRef.current;
+    const ok = await recorder.requestScreenCapture(
+      sourceId,
+      openRegionAfter ? 'region' : 'screen'
+    );
+    if (ok && openRegionAfter) {
+      setRegion((prev) => ({ ...prev, enabled: true }));
+      setIsSelectingRegion(true);
+    } else if (ok) {
+      setIsSelectingRegion(false);
+    }
+  };
 
   // Normalized canvas pointer coordinate helper
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point2D => {
@@ -348,10 +480,10 @@ function StudioWorkspace() {
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!recorder.hasActiveSource || isSelectingRegion) return;
     const pt = getNormalizedPoint(e);
     pointerPosRef.current = pt;
 
-    // Trigger click ripple ring if enabled
     if (settings.cursor.rippleEnabled) {
       ripplesRef.current.push({
         id: `rip_${Date.now()}_${Math.random()}`,
@@ -379,7 +511,6 @@ function StudioWorkspace() {
       return;
     }
 
-    // Smooth Zoom focal point click when in pointer mode and zoom is toggled on
     if (zoomActive) {
       zoomStateRef.current.targetX = pt.x;
       zoomStateRef.current.targetY = pt.y;
@@ -388,6 +519,7 @@ function StudioWorkspace() {
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!recorder.hasActiveSource || isSelectingRegion) return;
     const pt = getNormalizedPoint(e);
     pointerPosRef.current = pt;
 
@@ -405,7 +537,6 @@ function StudioWorkspace() {
       return;
     }
 
-    // Smooth pan while mouse moves across zoomed preview
     if (zoomActive && activeTool === 'pointer') {
       zoomStateRef.current.targetX = pt.x;
       zoomStateRef.current.targetY = pt.y;
@@ -437,6 +568,20 @@ function StudioWorkspace() {
   const handleToggleMic = async (enable: boolean) => {
     const ok = await recorder.toggleMic(enable);
     setSettings((prev) => ({ ...prev, audio: { ...prev.audio, micEnabled: ok } }));
+  };
+
+  const handleSelectMicDevice = (deviceId: string) => {
+    setSettings((prev) => ({ ...prev, selectedMicDeviceId: deviceId }));
+    if (recorder.hasLiveMic) {
+      recorder.toggleMic(true, deviceId);
+    }
+  };
+
+  const handleSelectCamDevice = (deviceId: string) => {
+    setSettings((prev) => ({ ...prev, selectedCamDeviceId: deviceId }));
+    if (recorder.hasLiveWebcam) {
+      recorder.toggleWebcam(true, deviceId);
+    }
   };
 
   const handleUploadBgImage = (file: File) => {
@@ -510,7 +655,7 @@ function StudioWorkspace() {
     const payload = JSON.stringify(
       {
         app: 'ProScreen Studio Pro (UyghurAI)',
-        version: '1.0.0',
+        version: '1.1.0',
         exportedAt: new Date().toISOString(),
         settings: {
           ...settings,
@@ -576,6 +721,8 @@ function StudioWorkspace() {
     clearLocalLogs();
     setSettings(DEFAULT_STUDIO_SETTINGS);
     setAnnotations([]);
+    setRegion(DEFAULT_CAPTURE_REGION);
+    setIsSelectingRegion(false);
     setZoomActive(false);
     notify('info', t.toastCleanResetDone);
   };
@@ -588,6 +735,7 @@ function StudioWorkspace() {
         theme={settings.theme}
         status={recorder.status}
         elapsedSec={recorder.elapsedSec}
+        autoStopRemainingSec={recorder.autoStopRemainingSec}
         estimatedBytes={recorder.estimatedBytes}
         canvasSize={recorder.canvasSize}
         fps={settings.fps}
@@ -606,7 +754,7 @@ function StudioWorkspace() {
         onOpenAbout={() => setAboutOpen(true)}
       />
 
-      {/* Main 3-Column Studio Workspace (Desktop 1440px optimized, clean mobile stack) */}
+      {/* Main 3-Column Studio Workspace */}
       <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 lg:px-6 py-4 grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)_310px] gap-4 items-start">
         {/* Session Library Sidebar */}
         <div className="order-3 lg:order-1">
@@ -655,8 +803,15 @@ function StudioWorkspace() {
             t={t}
             canvasRef={canvasRef}
             canvasSize={recorder.canvasSize}
+            sourceNativeDims={recorder.sourceNativeDims}
+            aspectRatio={settings.aspectRatio}
             status={recorder.status}
+            captureMode={recorder.captureMode}
             hasLiveScreen={recorder.hasLiveScreen}
+            hasActiveSource={recorder.hasActiveSource}
+            region={region}
+            isSelectingRegion={isSelectingRegion}
+            markersCount={recorder.markers.length}
             countdown={settings.countdown}
             activeTool={activeTool}
             zoomActive={zoomActive}
@@ -664,13 +819,41 @@ function StudioWorkspace() {
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerLeave={handleCanvasPointerLeave}
-            onSelectScreen={recorder.requestScreenCapture}
-            onStopScreen={recorder.stopScreenCapture}
+            onSelectScreen={() => initiateScreenSelection(false)}
+            onSelectRegionFlow={() => initiateScreenSelection(true)}
+            onStartWebcamOnly={() => {
+              setRegion(DEFAULT_CAPTURE_REGION);
+              setIsSelectingRegion(false);
+              recorder.startWebcamOnlyMode();
+            }}
+            onStopAllSources={() => {
+              setRegion(DEFAULT_CAPTURE_REGION);
+              setIsSelectingRegion(false);
+              recorder.stopAllSources();
+            }}
+            onUpdateRegion={setRegion}
+            onToggleRegionSelection={(open) => {
+              if (open && !region.enabled) {
+                setRegion((prev) => ({ ...prev, enabled: true }));
+              }
+              setIsSelectingRegion(open);
+            }}
+            onApplyRegion={() => {
+              setRegion((prev) => ({ ...prev, enabled: true }));
+              setIsSelectingRegion(false);
+              notify('success', t.toastRegionApplied);
+            }}
+            onResetRegion={() => {
+              setRegion(DEFAULT_CAPTURE_REGION);
+              setIsSelectingRegion(false);
+              notify('info', t.toastRegionCleared);
+            }}
             onChangeCountdown={(c) => setSettings((prev) => ({ ...prev, countdown: c }))}
             onStartRecording={recorder.startRecording}
             onPauseOrResume={recorder.pauseOrResume}
             onStopRecording={recorder.stopRecording}
             onDiscardRecording={recorder.discardRecording}
+            onAddMarker={recorder.addMarker}
             onTakeSnapshot={recorder.takeSnapshot}
           />
         </div>
@@ -686,6 +869,10 @@ function StudioWorkspace() {
             hasLiveMic={recorder.hasLiveMic}
             hasSystemAudio={audioMixer.hasSystemAudio}
             vuLevel={audioMixer.vuLevel}
+            devices={recorder.devices}
+            onRefreshDevices={recorder.refreshDevices}
+            onSelectMicDevice={handleSelectMicDevice}
+            onSelectCamDevice={handleSelectCamDevice}
             onUpdateSettings={setSettings}
             onToggleWebcam={handleToggleWebcam}
             onToggleMic={handleToggleMic}
@@ -706,6 +893,17 @@ function StudioWorkspace() {
       </footer>
 
       {/* Modals & Toasts */}
+      {sourcePickerOpen && (
+        <SourcePickerModal
+          t={t}
+          sources={desktopSources}
+          loading={sourcePickerLoading}
+          onRefresh={fetchDesktopSources}
+          onSelectSource={handleDesktopSourcePicked}
+          onClose={() => setSourcePickerOpen(false)}
+        />
+      )}
+
       {previewClip && (
         <TrimmerModal
           t={t}

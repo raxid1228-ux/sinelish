@@ -35,6 +35,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
     { keys: 'Alt + M', desc: t.shortcutMute },
     { keys: 'Alt + Z', desc: t.shortcutZoom },
     { keys: 'Alt + L', desc: t.shortcutLowerThird },
+    { keys: 'Alt + K', desc: t.shortcutMarker },
   ];
 
   return (

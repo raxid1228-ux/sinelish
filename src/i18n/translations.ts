@@ -13,19 +13,46 @@ export interface TranslationDictionary {
   themeDark: string;
   themeLight: string;
   aboutBtn: string;
+  // Clean Capture Launchpad (No Demo Screen)
+  launchpadTitle: string;
+  launchpadSubtitle: string;
+  captureFullScreenTitle: string;
+  captureFullScreenDesc: string;
+  captureRegionTitle: string;
+  captureRegionDesc: string;
+  captureWebcamOnlyTitle: string;
+  captureWebcamOnlyDesc: string;
+  // Region Selection Overlay
+  regionEditBtn: string;
+  regionApplyBtn: string;
+  regionResetBtn: string;
+  regionActiveLabel: string;
+  regionGuideHint: string;
+  regionPresetFree: string;
+  // Desktop Source Picker Modal (Electron)
+  sourcePickerTitle: string;
+  sourcePickerScreens: string;
+  sourcePickerWindows: string;
+  sourcePickerEmpty: string;
+  sourcePickerRefresh: string;
   // Capture & Controls
   selectScreen: string;
+  changeSource: string;
   stopScreen: string;
   screenActive: string;
-  demoPreviewMode: string;
+  webcamOnlyActive: string;
   startRecording: string;
   stopRecording: string;
   pauseRecording: string;
   resumeRecording: string;
   discardRecording: string;
   snapshotBtn: string;
+  addMarkerBtn: string;
   countdownLabel: string;
   countdownOff: string;
+  autoStopLabel: string;
+  autoStopOff: string;
+  autoStopRemaining: string;
   // Annotation Toolbar
   toolPointer: string;
   toolPen: string;
@@ -44,14 +71,20 @@ export interface TranslationDictionary {
   tabCaptureAudio: string;
   tabEffectsFrame: string;
   tabBrandFont: string;
-  // Video Quality
+  // Video Quality & Aspect Ratio
   videoSettingsTitle: string;
   resolutionLabel: string;
+  aspectRatioLabel: string;
   resNative: string;
   fpsLabel: string;
   bitrateLabel: string;
   codecLabel: string;
-  // Audio Mixer
+  // Device Selection & Audio Mixer
+  devicesTitle: string;
+  micDeviceLabel: string;
+  camDeviceLabel: string;
+  defaultDevice: string;
+  refreshDevicesBtn: string;
   audioMixerTitle: string;
   micLabel: string;
   enableMic: string;
@@ -80,13 +113,14 @@ export interface TranslationDictionary {
   backgroundGradientLabel: string;
   uploadBgImage: string;
   clearBgImage: string;
-  // Zoom & Cursor Effects
+  // Zoom, Cursor & Keystroke HUD
   zoomEffectsTitle: string;
   zoomLevelLabel: string;
   zoomHint: string;
   clickRippleLabel: string;
   cursorSpotlightLabel: string;
   spotlightColorLabel: string;
+  keystrokeHudLabel: string;
   // Watermark & Lower Third
   watermarkTitle: string;
   enableWatermark: string;
@@ -135,6 +169,9 @@ export interface TranslationDictionary {
   exportingTrim: string;
   downloadFullBtn: string;
   closeBtn: string;
+  markersTitle: string;
+  markerSetStart: string;
+  markerSetEnd: string;
   // About & Data Sovereignty Modal
   aboutTitle: string;
   aboutDesc: string;
@@ -145,6 +182,7 @@ export interface TranslationDictionary {
   shortcutMute: string;
   shortcutZoom: string;
   shortcutLowerThird: string;
+  shortcutMarker: string;
   dataSovereigntyTitle: string;
   exportSettingsBtn: string;
   importSettingsBtn: string;
@@ -155,6 +193,7 @@ export interface TranslationDictionary {
   footerCredit: string;
   footerOfflineNote: string;
   // Toasts & Errors
+  toastSelectSourceFirst: string;
   toastScreenConnected: string;
   toastScreenDenied: string;
   toastScreenStopped: string;
@@ -166,6 +205,10 @@ export interface TranslationDictionary {
   toastRecStarted: string;
   toastRecSaved: string;
   toastRecDiscarded: string;
+  toastAutoStopped: string;
+  toastMarkerAdded: string;
+  toastRegionApplied: string;
+  toastRegionCleared: string;
   toastSnapshotSaved: string;
   toastFontLoaded: string;
   toastFontError: string;
@@ -196,18 +239,42 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     themeDark: 'قاراڭغۇ ھالەت',
     themeLight: 'يورۇق ھالەت',
     aboutBtn: 'قۇرال ھەققىدە',
+    launchpadTitle: 'سىنغا ئېلىش مەنبەسىنى تاللاڭ',
+    launchpadSubtitle: 'پۈتۈن ئېكران، پروگرامما كۆزنىكى، خاس دائىرە ياكى پەقەت كامېرانى تاللاپ سىنغا ئېلىشنى باشلاڭ.',
+    captureFullScreenTitle: 'ئېكران / كۆزنەك تاللاش',
+    captureFullScreenDesc: 'پۈتۈن ئېكران، پروگرامما كۆزنىكى ياكى توركۆرگۈچ بەتكۈچىنى تۇتۇش',
+    captureRegionTitle: 'دائىرە تاللاپ سىنغا ئېلىش',
+    captureRegionDesc: 'ئېكراننىڭ پەقەت سىز بەلگىلىگەن مەلۇم رايونىنى كېسىپ سىنغا ئېلىش',
+    captureWebcamOnlyTitle: 'پەقەت كامېرا ھالىتى',
+    captureWebcamOnlyDesc: 'ئېكران ھەمبەھىرلىمەيلا كامېرا، ئاۋاز ۋە تۆۋەنكى لېنتا بىلەن سىنغا ئېلىش',
+    regionEditBtn: 'دائىرە تاللاش',
+    regionApplyBtn: 'دائىرىنى جەزملەش',
+    regionResetBtn: 'پۈتۈن ئېكرانغا قايتۇرۇش',
+    regionActiveLabel: 'كېسىلگەن دائىرە',
+    regionGuideHint: 'مائۇس بىلەن سىيرىپ سىنغا ئالىدىغان دائىرىنى بەلگىلەڭ، ئاندىن «دائىرىنى جەزملەش» نى بېسىڭ',
+    regionPresetFree: 'ئەركىن',
+    sourcePickerTitle: 'ئېكران ياكى پروگرامما كۆزنىكىنى تاللاڭ',
+    sourcePickerScreens: 'ئېكرانلار',
+    sourcePickerWindows: 'ئوچۇق كۆزنەكلەر',
+    sourcePickerEmpty: 'ئېكران ياكى كۆزنەك تېپىلمىدى.',
+    sourcePickerRefresh: 'يېڭىلاش',
     selectScreen: 'ئېكران تاللاش',
-    stopScreen: 'ھەمبەھىرلەشنى توختىتىش',
+    changeSource: 'مەنبە ئالماشتۇرۇش',
+    stopScreen: 'مەنبەنى ئۈزۈش',
     screenActive: 'ئېكران ئۇلاندى',
-    demoPreviewMode: 'ستۇدىيە ئالدىن كۆرۈش ھالىتى',
+    webcamOnlyActive: 'كامېرا ھالىتى',
     startRecording: 'سىنغا ئېلىشنى باشلاش',
     stopRecording: 'تاماملاپ ساقلاش',
     pauseRecording: 'ۋاقىتلىق توختىتىش',
     resumeRecording: 'داۋاملاشتۇرۇش',
     discardRecording: 'بىكار قىلىش',
     snapshotBtn: 'رەسىم تۇتۇش',
+    addMarkerBtn: 'بەلگە قوشۇش',
     countdownLabel: 'تەتۈر ساناش',
     countdownOff: 'تاقاق',
+    autoStopLabel: 'ئاپتوماتىك توختىتىش',
+    autoStopOff: 'چەكسىز',
+    autoStopRemaining: 'قالغان ۋاقىت',
     toolPointer: 'مائۇس',
     toolPen: 'قەلەم',
     toolArrow: 'ئوقيا',
@@ -224,12 +291,18 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tabCaptureAudio: 'مەنبە',
     tabEffectsFrame: 'ئۈنۈم',
     tabBrandFont: 'تامغا',
-    videoSettingsTitle: 'سىن سۈپىتى تەڭشىكى',
+    videoSettingsTitle: 'سىن سۈپىتى ۋە نىسبىتى',
     resolutionLabel: 'ئېنىقلىق دەرىجىسى',
+    aspectRatioLabel: 'كۆرۈنۈش نىسبىتى',
     resNative: 'ئەسلى',
     fpsLabel: 'كادىر سۈرئىتى',
     bitrateLabel: 'بىت سۈرئىتى',
     codecLabel: 'كودېك',
+    devicesTitle: 'ئۈسكۈنە تاللاش',
+    micDeviceLabel: 'مىكروفون ئۈسكۈنىسى',
+    camDeviceLabel: 'كامېرا ئۈسكۈنىسى',
+    defaultDevice: 'سىستېما سۈكۈتى',
+    refreshDevicesBtn: 'ئۈسكۈنىلەرنى يېڭىلاش',
     audioMixerTitle: 'ئاۋاز ئارىلاشتۇرغۇچ',
     micLabel: 'مىكروفون',
     enableMic: 'مىكروفوننى ئېچىش',
@@ -256,12 +329,13 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     backgroundGradientLabel: 'تەگلىك رەڭگى',
     uploadBgImage: 'تەگلىك رەسىم يۈكلەش',
     clearBgImage: 'رەسىمنى ئۆچۈرۈش',
-    zoomEffectsTitle: 'چوڭايتىش ۋە نۇر ئۈنۈمى',
+    zoomEffectsTitle: 'چوڭايتىش، نۇر ۋە كۇنۇپكا كۆرسەتكۈچى',
     zoomLevelLabel: 'چوڭايتىش نىسبىتى',
     zoomHint: 'چوڭايتىش ئوچۇق چاغدا Canvas ئۈستىنى چەكسىڭىز سىلىق چوڭىيىدۇ',
     clickRippleLabel: 'چېكىش دولقۇنى',
     cursorSpotlightLabel: 'مائۇس نۇر چەمبىرى',
     spotlightColorLabel: 'نۇر رەڭگى',
+    keystrokeHudLabel: 'بېسىلغان كۇنۇپكىنى كۆرسىتىش (Keystroke HUD)',
     watermarkTitle: 'ماركا تامغىسى (Watermark)',
     enableWatermark: 'تامغىنى كۆرسىتىش',
     watermarkModeText: 'تېكىست',
@@ -287,7 +361,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     cornerBottomRight: 'ئاستى ئوڭ',
     libraryTitle: 'سىن ئامبىرى',
     libraryEmptyTitle: 'تېخى سىنغا ئېلىنمىدى',
-    libraryEmptyDesc: 'ئېكراننى تاللاپ ياكى بىۋاسىتە ستۇدىيە ئالدىن كۆرۈش ھالىتىدە سىنغا ئېلىشنى باشلاڭ.',
+    libraryEmptyDesc: 'ئالدى بىلەن ئېكران، دائىرە ياكى كامېرانى تاللاپ سىنغا ئېلىشنى باشلاڭ.',
     qutadghuQuote: '«بىلىم بىلەن كىشى ئۇلۇغلۇق تاپىدۇ.»',
     qutadghuSource: 'يۈسۈپ خاس ھاجىپ — قۇتادغۇبىلىك',
     clipPlayTrim: 'كۆرۈش ۋە كېسىش',
@@ -305,6 +379,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     exportingTrim: 'كېسىلگەن سىن ياسىلىۋاتىدۇ...',
     downloadFullBtn: 'پۈتۈن سىننى چۈشۈرۈش',
     closeBtn: 'تاقاش',
+    markersTitle: 'بۆلەك بەلگىلىرى',
+    markerSetStart: 'باشلىنىش قىلىش',
+    markerSetEnd: 'ئاخىرلىشىش قىلىش',
     aboutTitle: 'ProScreen Studio Pro ھەققىدە',
     aboutDesc:
       'بۇ قۇرال زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI) تەرىپىدىن شەرقىي تۈركىستانلىقلار ئۈچۈن پاكىز، بىخەتەر، %100 تورسىز ۋە مەخپىيەتلىككە ھۆرمەت قىلىدىغان كەسپىي ئېكران سىنغا ئېلىش ستۇدىيىسى سۈپىتىدە ياسالدى.',
@@ -315,14 +392,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     shortcutMute: 'مىكروفوننى ئۈنسىز قىلىش / ئېچىش',
     shortcutZoom: 'سىلىق چوڭايتىشنى ئېچىش / تاقاش',
     shortcutLowerThird: 'تۆۋەنكى لېنتىنى كۆرسىتىش / يوشۇرۇش',
+    shortcutMarker: 'بۆلەك بەلگىسى قوشۇش',
     dataSovereigntyTitle: 'سانلىق مەلۇمات ئىگىلىك ھوقۇقى',
     exportSettingsBtn: 'تەڭشەكلەرنى چىقىرىش (JSON)',
     importSettingsBtn: 'تەڭشەكلەرنى ئەسلىگە كەلتۈرۈش',
     exportLogsBtn: 'يەرلىك خاتىرىنى چۈشۈرۈش',
     cleanResetBtn: 'بارلىق تەڭشەكلەرنى تازىلاش',
-    versionLabel: 'نەشرى: v1.0.0',
+    versionLabel: 'نەشرى: v1.1.0',
     footerCredit: 'زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI) — شەرقىي تۈركىستانلىقلار ئۈچۈن پاكىز ۋە ئەركىن قۇرال',
     footerOfflineNote: '%100 تورسىز ئىشلەيدۇ · ھېچقانداق سىن ياكى ئۇچۇر سىرتقا يوللانمايدۇ',
+    toastSelectSourceFirst: 'ئالدى بىلەن سىنغا ئالىدىغان ئېكران، دائىرە ياكى كامېرانى تاللاڭ.',
     toastScreenConnected: 'ئېكران مەنبەسى مۇۋەپپەقىيەتلىك ئۇلاندى.',
     toastScreenDenied: 'ئېكران ھەمبەھىرلەش ئىجازىتى رەت قىلىندى ياكى بىكار قىلىندى.',
     toastScreenStopped: 'ئېكران ھەمبەھىرلەش ئاخىرلاشتى؛ سىن بىخەتەر ساقلاندى.',
@@ -334,6 +413,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     toastRecStarted: 'سىنغا ئېلىش باشلاندى.',
     toastRecSaved: 'سىن مۇۋەپپەقىيەتلىك ساقلاندى ۋە ئامبارغا قوشۇلدى.',
     toastRecDiscarded: 'نۆۋەتتىكى سىنغا ئېلىش بىكار قىلىندى.',
+    toastAutoStopped: 'بەلگىلەنگەن ۋاقىت توشتى؛ سىن ئاپتوماتىك ساقلاندى.',
+    toastMarkerAdded: 'بۆلەك بەلگىسى قوشۇلدى.',
+    toastRegionApplied: 'دائىرە كېسىش قوللىنىلدى؛ پەقەت تاللانغان رايون سىنغا ئېلىنىدۇ.',
+    toastRegionCleared: 'دائىرە چەكلىمىسى بىكار قىلىنىپ پۈتۈن ئېكرانغا قايتتى.',
     toastSnapshotSaved: 'PNG ئېكران رەسىمى چۈشۈرۈلدى.',
     toastFontLoaded: 'ئۇيغۇرچە فونت مۇۋەپپەقىيەتلىك يۈكلەندى.',
     toastFontError: 'فونت ھۆججىتىنى ئوقۇش مەغلۇپ بولدى. ئىناۋەتلىك .ttf ياكى .otf ھۆججىتى تاللاڭ.',
@@ -352,7 +435,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
   en: {
     appName: 'ProScreen Studio Pro',
     orgName: 'UyghurAI Software Group',
-    tagline: 'Offline-first, privacy-respecting browser screen recording studio',
+    tagline: 'Offline-first, privacy-respecting screen recording studio',
     recLive: 'REC',
     recPaused: 'Paused',
     readyStatus: 'Ready',
@@ -361,18 +444,42 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     themeDark: 'Dark Mode',
     themeLight: 'Light Mode',
     aboutBtn: 'About',
-    selectScreen: 'Capture Screen',
-    stopScreen: 'Stop Sharing',
+    launchpadTitle: 'Choose Capture Source',
+    launchpadSubtitle: 'Select a full screen, application window, custom crop region, or webcam-only mode to begin.',
+    captureFullScreenTitle: 'Screen / Window / Tab',
+    captureFullScreenDesc: 'Capture an entire display, single application window, or browser tab',
+    captureRegionTitle: 'Custom Region Capture',
+    captureRegionDesc: 'Select a screen and drag an exact rectangular area to crop and record',
+    captureWebcamOnlyTitle: 'Webcam-Only Mode',
+    captureWebcamOnlyDesc: 'Record directly from your camera with audio, lower-third, and watermark',
+    regionEditBtn: 'Select Region',
+    regionApplyBtn: 'Apply Region',
+    regionResetBtn: 'Reset Full Screen',
+    regionActiveLabel: 'Cropped Region',
+    regionGuideHint: 'Drag across the preview to mark the exact recording area, then click Apply Region',
+    regionPresetFree: 'Free',
+    sourcePickerTitle: 'Select Screen or Window',
+    sourcePickerScreens: 'Screens',
+    sourcePickerWindows: 'Application Windows',
+    sourcePickerEmpty: 'No screens or windows found.',
+    sourcePickerRefresh: 'Refresh',
+    selectScreen: 'Select Screen',
+    changeSource: 'Change Source',
+    stopScreen: 'Disconnect Source',
     screenActive: 'Screen Connected',
-    demoPreviewMode: 'Studio Preview Scene',
+    webcamOnlyActive: 'Webcam Mode',
     startRecording: 'Start Recording',
     stopRecording: 'Stop & Save',
     pauseRecording: 'Pause',
     resumeRecording: 'Resume',
     discardRecording: 'Discard',
     snapshotBtn: 'PNG Snapshot',
+    addMarkerBtn: 'Add Marker',
     countdownLabel: 'Countdown',
     countdownOff: 'Off',
+    autoStopLabel: 'Auto-Stop',
+    autoStopOff: 'Unlimited',
+    autoStopRemaining: 'Left',
     toolPointer: 'Pointer',
     toolPen: 'Pen',
     toolArrow: 'Arrow',
@@ -389,18 +496,24 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tabCaptureAudio: 'Audio',
     tabEffectsFrame: 'Effects',
     tabBrandFont: 'Brand',
-    videoSettingsTitle: 'Video Output Settings',
+    videoSettingsTitle: 'Video Output & Aspect',
     resolutionLabel: 'Resolution',
+    aspectRatioLabel: 'Aspect Ratio',
     resNative: 'Native',
     fpsLabel: 'Frame Rate',
     bitrateLabel: 'Bitrate',
     codecLabel: 'Codec',
+    devicesTitle: 'Media Devices',
+    micDeviceLabel: 'Microphone Input',
+    camDeviceLabel: 'Camera Input',
+    defaultDevice: 'System Default',
+    refreshDevicesBtn: 'Refresh Devices',
     audioMixerTitle: 'Web Audio Mixer',
     micLabel: 'Microphone',
     enableMic: 'Enable Mic',
     disableMic: 'Disable Mic',
     systemAudioLabel: 'System Audio',
-    systemAudioHint: 'Enable "Share audio" in the browser screen picker',
+    systemAudioHint: 'Enable "Share audio" in the screen picker for system sound',
     muteBtn: 'Mute',
     unmuteBtn: 'Unmute',
     liveMeterLabel: 'Live Audio Level',
@@ -421,12 +534,13 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     backgroundGradientLabel: 'Background Gradient',
     uploadBgImage: 'Upload Background',
     clearBgImage: 'Clear Image',
-    zoomEffectsTitle: 'Smooth Zoom & Cursor',
+    zoomEffectsTitle: 'Zoom, Cursor & Keystroke HUD',
     zoomLevelLabel: 'Zoom Level',
     zoomHint: 'When Zoom is active, click anywhere on the canvas to smoothly zoom & pan',
     clickRippleLabel: 'Click Ripple Rings',
     cursorSpotlightLabel: 'Cursor Spotlight',
     spotlightColorLabel: 'Spotlight Color',
+    keystrokeHudLabel: 'Show Pressed Keys (Keystroke HUD)',
     watermarkTitle: 'Watermark & Branding',
     enableWatermark: 'Show Watermark',
     watermarkModeText: 'Text',
@@ -452,7 +566,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     cornerBottomRight: 'Bottom Right',
     libraryTitle: 'Session Library',
     libraryEmptyTitle: 'No recordings yet',
-    libraryEmptyDesc: 'Capture a screen or record directly from the live Studio Preview scene.',
+    libraryEmptyDesc: 'Choose a screen, custom region, or webcam source to start recording.',
     qutadghuQuote: '"Through knowledge, one attains greatness."',
     qutadghuSource: 'Yusuf Khass Hajib — Qutadghu Bilig',
     clipPlayTrim: 'Preview & Trim',
@@ -470,9 +584,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     exportingTrim: 'Exporting trimmed clip...',
     downloadFullBtn: 'Download Full Clip',
     closeBtn: 'Close',
+    markersTitle: 'Chapter Markers',
+    markerSetStart: 'Set Start',
+    markerSetEnd: 'Set End',
     aboutTitle: 'About ProScreen Studio Pro',
     aboutDesc:
-      'Built by UyghurAI Software Group as a clean, privacy-first, 100% offline browser screen recording studio for educators, engineers, and creators.',
+      'Built by UyghurAI Software Group as a clean, privacy-first, 100% offline screen recording studio for educators, engineers, and creators.',
     offlineBadgeText: '100% Offline · Zero Telemetry · Local Processing Only',
     shortcutsTitle: 'Keyboard Shortcuts',
     shortcutStartStop: 'Start / Stop Recording',
@@ -480,25 +597,31 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     shortcutMute: 'Mute / Unmute Microphone',
     shortcutZoom: 'Toggle Smooth Zoom',
     shortcutLowerThird: 'Toggle Lower-Third Banner',
+    shortcutMarker: 'Drop Chapter Marker',
     dataSovereigntyTitle: 'Data Sovereignty & Backup',
     exportSettingsBtn: 'Export Settings (JSON)',
     importSettingsBtn: 'Import Settings',
     exportLogsBtn: 'Download Local Logs',
     cleanResetBtn: 'Clean Reset All Data',
-    versionLabel: 'Version: v1.0.0',
+    versionLabel: 'Version: v1.1.0',
     footerCredit: 'UyghurAI Software Group — Clean, open-minded tools built for East Turkistanis',
     footerOfflineNote: '100% offline execution · Zero external requests or uploads',
+    toastSelectSourceFirst: 'Please select a screen, region, or webcam source first.',
     toastScreenConnected: 'Screen capture source connected.',
     toastScreenDenied: 'Screen capture permission was denied or cancelled.',
     toastScreenStopped: 'Screen sharing stopped; recording finalized safely.',
     toastNoSystemAudio: 'No system audio track detected. Enable "Share audio" in the picker if needed.',
-    toastWebcamConnected: 'Webcam Picture-in-Picture enabled.',
+    toastWebcamConnected: 'Webcam connected.',
     toastWebcamDenied: 'Webcam permission denied or no camera device found.',
     toastMicConnected: 'Microphone connected to audio mixer.',
     toastMicDenied: 'Microphone permission denied or device unavailable.',
     toastRecStarted: 'Recording started.',
     toastRecSaved: 'Recording saved to Session Library.',
     toastRecDiscarded: 'Recording discarded.',
+    toastAutoStopped: 'Scheduled timer reached; recording saved automatically.',
+    toastMarkerAdded: 'Chapter marker added.',
+    toastRegionApplied: 'Custom capture region applied.',
+    toastRegionCleared: 'Capture region reset to full screen.',
     toastSnapshotSaved: 'PNG snapshot saved.',
     toastFontLoaded: 'Custom font loaded successfully.',
     toastFontError: 'Failed to load font file. Please choose a valid .ttf or .otf file.',

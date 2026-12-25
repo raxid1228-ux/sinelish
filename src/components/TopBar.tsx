@@ -10,6 +10,7 @@ interface TopBarProps {
   theme: ThemeMode;
   status: RecordingStatus;
   elapsedSec: number;
+  autoStopRemainingSec: number | null;
   estimatedBytes: number;
   canvasSize: { width: number; height: number };
   fps: number;
@@ -24,6 +25,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   theme,
   status,
   elapsedSec,
+  autoStopRemainingSec,
   estimatedBytes,
   canvasSize,
   fps,
@@ -105,6 +107,20 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100">
           {formatTimecode(elapsedSec)}
         </span>
+
+        {autoStopRemainingSec !== null && (
+          <>
+            <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+              ·
+            </span>
+            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+              {t.autoStopRemaining}:{' '}
+              <span dir="ltr" className="font-mono-tabular">
+                {formatTimecode(Math.ceil(autoStopRemainingSec))}
+              </span>
+            </span>
+          </>
+        )}
 
         <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
           ·

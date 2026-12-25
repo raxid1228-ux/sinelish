@@ -1,5 +1,8 @@
 import {
+  AspectRatioPreset,
   BitrateMbps,
+  CaptureRegion,
+  ClipMarker,
   CornerPosition,
   DEFAULT_STUDIO_SETTINGS,
   ResolutionPreset,
@@ -54,24 +57,180 @@ export function selectBestCodec(
   return { mimeType: 'video/webm', extension: 'webm', label: 'WebM' };
 }
 
+function makeEven(n: number): number {
+  const r = Math.round(n);
+  return r % 2 === 0 ? r : r + 1;
+}
+
 export function resolveCanvasDimensions(
   preset: ResolutionPreset,
   nativeWidth = 1920,
-  nativeHeight = 1080
+  nativeHeight = 1080,
+  aspectRatio: AspectRatioPreset = '16:9'
 ): Dimensions {
-  if (preset === '720p') {
-    return { width: 1280, height: 720 };
+  if (preset === 'native') {
+    const safeW = clamp(nativeWidth || 1920, 640, 3840);
+    const safeH = clamp(nativeHeight || 1080, 360, 2160);
+    if (aspectRatio === '16:9') {
+      return { width: makeEven(safeW), height: makeEven(safeH) };
+    }
   }
-  if (preset === '1080p') {
-    return { width: 1920, height: 1080 };
+
+  const baseShort = preset === '720p' ? 720 : 1080;
+
+  switch (aspectRatio) {
+    case '9:16':
+      return { width: baseShort, height: makeEven((baseShort * 16) / 9) };
+    case '1:1':
+      return { width: baseShort, height: baseShort };
+    case '4:3':
+      return { width: makeEven((baseShort * 4) / 3), height: baseShort };
+    case '16:9':
+    default:
+      return preset === '720p'
+        ? { width: 1280, height: 720 }
+        : { width: 1920, height: 1080 };
   }
-  const safeW = Math.max(640, Math.min(3840, Math.round(nativeWidth || 1920)));
-  const safeH = Math.max(360, Math.min(2160, Math.round(nativeHeight || 1080)));
-  // Ensure even dimensions for video encoders
+}
+
+/**
+ * Normalizes a drag-drawn region rectangle strictly into [0..1] with a minimum size.
+ */
+export function normalizeRegionRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  minSize = 0.08
+): Omit<CaptureRegion, 'enabled'> {
+  const left = clamp(Math.min(x1, x2), 0, 1 - minSize);
+  const top = clamp(Math.min(y1, y2), 0, 1 - minSize);
+  const right = clamp(Math.max(x1, x2), left + minSize, 1);
+  const bottom = clamp(Math.max(y1, y2), top + minSize, 1);
   return {
-    width: safeW % 2 === 0 ? safeW : safeW + 1,
-    height: safeH % 2 === 0 ? safeH : safeH + 1,
+    x: Number(left.toFixed(4)),
+    y: Number(top.toFixed(4)),
+    width: Number((right - left).toFixed(4)),
+    height: Number((bottom - top).toFixed(4)),
   };
+}
+
+/**
+ * Converts a normalized CaptureRegion into exact integer pixel crop coordinates
+ * inside a source video stream (videoWidth x videoHeight).
+ */
+export function computeRegionCropRect(
+  sourceWidth: number,
+  sourceHeight: number,
+  region: CaptureRegion
+): Rect {
+  const safeW = Math.max(2, Math.round(sourceWidth));
+  const safeH = Math.max(2, Math.round(sourceHeight));
+
+  if (!region.enabled) {
+    return { x: 0, y: 0, width: safeW, height: safeH };
+  }
+
+  const norm = normalizeRegionRect(
+    region.x,
+    region.y,
+    region.x + region.width,
+    region.y + region.height,
+    0.05
+  );
+
+  const sx = Math.round(norm.x * safeW);
+  const sy = Math.round(norm.y * safeH);
+  const sw = Math.max(16, Math.min(safeW - sx, Math.round(norm.width * safeW)));
+  const sh = Math.max(16, Math.min(safeH - sy, Math.round(norm.height * safeH)));
+
+  return { x: sx, y: sy, width: sw, height: sh };
+}
+
+/**
+ * Fits a centered normalized crop box matching a requested aspect ratio inside a source frame.
+ */
+export function createAspectRegionPreset(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetRatio: 'free' | AspectRatioPreset
+): CaptureRegion {
+  if (targetRatio === 'free') {
+    return { enabled: true, x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
+  }
+  const srcAspect = Math.max(0.2, (sourceWidth || 16) / Math.max(1, sourceHeight || 9));
+  const desiredAspect =
+    targetRatio === '16:9'
+      ? 16 / 9
+      : targetRatio === '9:16'
+        ? 9 / 16
+        : targetRatio === '4:3'
+          ? 4 / 3
+          : 1;
+
+  let normW = 0.8;
+  let normH = 0.8;
+
+  if (desiredAspect > srcAspect) {
+    normW = 0.86;
+    normH = clamp((normW * srcAspect) / desiredAspect, 0.12, 0.9);
+  } else {
+    normH = 0.86;
+    normW = clamp((normH * desiredAspect) / srcAspect, 0.12, 0.9);
+  }
+
+  return {
+    enabled: true,
+    x: Number(((1 - normW) / 2).toFixed(4)),
+    y: Number(((1 - normH) / 2).toFixed(4)),
+    width: Number(normW.toFixed(4)),
+    height: Number(normH.toFixed(4)),
+  };
+}
+
+/**
+ * Formats a keyboard event into a clean, readable HUD badge (e.g. "Ctrl + Shift + S").
+ * Returns null for lone modifier presses.
+ */
+export function formatKeystrokeLabel(input: {
+  key: string;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+}): string | null {
+  const rawKey = input.key;
+  if (!rawKey) return null;
+
+  const ignoredLone = new Set(['Control', 'Shift', 'Alt', 'Meta', 'OS', 'Dead', 'Unidentified']);
+  if (ignoredLone.has(rawKey)) return null;
+
+  const parts: string[] = [];
+  if (input.ctrlKey) parts.push('Ctrl');
+  if (input.metaKey) parts.push('Cmd');
+  if (input.altKey) parts.push('Alt');
+  if (input.shiftKey && rawKey.length > 1) parts.push('Shift');
+
+  const keyNames: Record<string, string> = {
+    ' ': 'Space',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    Escape: 'Esc',
+    Backspace: '⌫',
+    Delete: 'Del',
+    Enter: '↵ Enter',
+    Tab: 'Tab',
+  };
+
+  const displayKey = keyNames[rawKey] ?? (rawKey.length === 1 ? rawKey.toUpperCase() : rawKey);
+  parts.push(displayKey);
+  return parts.join(' + ');
+}
+
+export function sortClipMarkers(markers: ClipMarker[]): ClipMarker[] {
+  return [...markers].sort((a, b) => a.timeSec - b.timeSec);
 }
 
 export function formatTimecode(totalSeconds: number): string {
@@ -113,13 +272,8 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Exponentially damped spring-like cubic-bezier easing step for Smooth Zoom & Pan.
- * Frame-rate independent using dtSec.
- */
 export function stepZoomState(state: ZoomState, dtSec: number): ZoomState {
   const safeDt = clamp(dtSec, 0.001, 0.1);
-  // Smooth critically-damped feel (~120ms time constant)
   const factor = 1 - Math.exp(-10.5 * safeDt);
 
   const desiredScale = state.active ? clamp(state.targetScale, 1, 3) : 1;
@@ -142,10 +296,6 @@ export function stepZoomState(state: ZoomState, dtSec: number): ZoomState {
   };
 }
 
-/**
- * Computes source viewport crop rectangle when zoomed into (focalX, focalY) at `scale`.
- * Guarantees crop stays strictly inside [0..contentW] x [0..contentH].
- */
 export function computeZoomViewport(
   contentWidth: number,
   contentHeight: number,
@@ -237,12 +387,29 @@ export function validateImportedSettings(raw: unknown): StudioSettings | null {
   if (obj.resolution === '720p' || obj.resolution === '1080p' || obj.resolution === 'native') {
     merged.resolution = obj.resolution;
   }
+  if (
+    obj.aspectRatio === '16:9' ||
+    obj.aspectRatio === '9:16' ||
+    obj.aspectRatio === '1:1' ||
+    obj.aspectRatio === '4:3'
+  ) {
+    merged.aspectRatio = obj.aspectRatio;
+  }
   if (obj.fps === 30 || obj.fps === 60) merged.fps = obj.fps;
   if (obj.bitrateMbps === 4 || obj.bitrateMbps === 8 || obj.bitrateMbps === 15) {
     merged.bitrateMbps = obj.bitrateMbps;
   }
   if (obj.countdown === 0 || obj.countdown === 3 || obj.countdown === 5) {
     merged.countdown = obj.countdown;
+  }
+  if (
+    obj.autoStopMinutes === 0 ||
+    obj.autoStopMinutes === 1 ||
+    obj.autoStopMinutes === 5 ||
+    obj.autoStopMinutes === 15 ||
+    obj.autoStopMinutes === 30
+  ) {
+    merged.autoStopMinutes = obj.autoStopMinutes;
   }
   if (obj.zoomLevel === 1.5 || obj.zoomLevel === 2.0 || obj.zoomLevel === 2.5) {
     merged.zoomLevel = obj.zoomLevel;
@@ -301,6 +468,9 @@ export function validateImportedSettings(raw: unknown): StudioSettings | null {
     const c = obj.cursor as Record<string, unknown>;
     if (typeof c.rippleEnabled === 'boolean') merged.cursor.rippleEnabled = c.rippleEnabled;
     if (typeof c.spotlightEnabled === 'boolean') merged.cursor.spotlightEnabled = c.spotlightEnabled;
+    if (typeof c.keystrokeHudEnabled === 'boolean') {
+      merged.cursor.keystrokeHudEnabled = c.keystrokeHudEnabled;
+    }
     if (typeof c.spotlightColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.spotlightColor)) {
       merged.cursor.spotlightColor = c.spotlightColor;
     }
