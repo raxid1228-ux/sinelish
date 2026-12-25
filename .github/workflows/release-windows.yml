@@ -17,6 +17,8 @@ permissions:
 jobs:
   build-windows-setup:
     runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,10 +27,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Install project dependencies
-        run: npm ci || npm install
+        run: npm install --no-audit --no-fund
 
       - name: Run unit, integration & static security audit tests
         run: npx --yes tsx --test tests/unit/studio-engine.test.ts tests/integration/i18n-and-state.test.ts tests/security/static-audit.test.ts
@@ -37,20 +38,26 @@ jobs:
         run: npm run build
 
       - name: Install Electron & electron-builder for Windows packaging
-        run: npm install --no-save electron@33.4.11 electron-builder@25.1.8
+        run: npm install --no-save --no-audit --no-fund electron@33.4.11 electron-builder@25.1.8
 
       - name: Package ProScreen Studio Pro Setup.exe
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
-          if (-not $tag -or $tag -eq "main") { $tag = "v1.0.0" }
+          if (-not $tag -or $tag -eq "main" -or $tag -eq "master") { $tag = "v1.0.0" }
           $version = $tag.TrimStart("v")
-          npx electron-builder --win nsis --x64 --config electron-builder.yml -c.extraMetadata.version=$version
+          npm version $version --no-git-tag-version --allow-same-version
+          npx electron-builder --win nsis --x64 --config electron-builder.yml --publish never
 
       - name: Generate SHA-256 Checksums
         shell: pwsh
         run: |
-          Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object {
+          $exeFiles = Get-ChildItem -Path release -Filter "*.exe"
+          if (-not $exeFiles) {
+            Write-Error "No .exe installer was generated in release/"
+            exit 1
+          }
+          $exeFiles | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
             "$hash  $($_.Name)"
           } | Out-File -Encoding utf8 release/SHA256SUMS.txt
@@ -62,13 +69,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
-          if (-not $tag -or $tag -eq "main") { $tag = "v1.0.0" }
-          $exeFiles = (Get-ChildItem -Path release -Filter "*.exe").FullName
-          $exists = gh release view $tag 2>$null
+          if (-not $tag -or $tag -eq "main" -or $tag -eq "master") { $tag = "v1.0.0" }
+          $assets = @()
+          Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $assets += $_.FullName }
+          $assets += (Resolve-Path "release/SHA256SUMS.txt").Path
+          gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $exeFiles release/SHA256SUMS.txt --clobber
+            gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag $exeFiles release/SHA256SUMS.txt `
-              --title "ProScreen Studio Pro $tag (UyghurAI)" `
-              --notes "100% Offline-First Windows installer (Setup.exe) and SHA-256 checksums for ProScreen Studio Pro by UyghurAI Software Group."
+            gh release create $tag @assets --title "ProScreen Studio Pro $tag (UyghurAI)" --notes "100% Offline-First Windows installer (Setup.exe) and SHA-256 checksums for ProScreen Studio Pro by UyghurAI Software Group."
           }

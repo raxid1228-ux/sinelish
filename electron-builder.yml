@@ -7,6 +7,7 @@ files:
   - dist/**/*
   - electron/**/*
   - package.json
+  - "!node_modules/**/*"
 extraMetadata:
   main: electron/main.cjs
 win:
