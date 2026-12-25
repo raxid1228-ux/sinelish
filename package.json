@@ -1,5 +1,7 @@
 {
   "name": "proscreen-studio-pro",
+  "description": "100% offline-first browser & desktop screen recorder studio by UyghurAI Software Group.",
+  "author": "UyghurAI Software Group",
   "private": true,
   "version": "1.0.0",
   "type": "module",

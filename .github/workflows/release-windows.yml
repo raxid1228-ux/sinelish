@@ -29,7 +29,7 @@ jobs:
           node-version: '22'
 
       - name: Install project dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Run unit, integration & static security audit tests
         run: npx --yes tsx --test tests/unit/studio-engine.test.ts tests/integration/i18n-and-state.test.ts tests/security/static-audit.test.ts
@@ -38,7 +38,7 @@ jobs:
         run: npm run build
 
       - name: Install Electron & electron-builder for Windows packaging
-        run: npm install --no-save --no-audit --no-fund electron@33.4.11 electron-builder@25.1.8
+        run: npm install --save-dev --legacy-peer-deps --no-audit --no-fund electron@33.4.11 electron-builder@25.1.8
 
       - name: Package ProScreen Studio Pro Setup.exe
         shell: pwsh
@@ -73,8 +73,11 @@ jobs:
           $assets = @()
           Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $assets += $_.FullName }
           $assets += (Resolve-Path "release/SHA256SUMS.txt").Path
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+          if ($exists) {
             gh release upload $tag @assets --clobber
           } else {
             gh release create $tag @assets --title "ProScreen Studio Pro $tag (UyghurAI)" --notes "100% Offline-First Windows installer (Setup.exe) and SHA-256 checksums for ProScreen Studio Pro by UyghurAI Software Group."
