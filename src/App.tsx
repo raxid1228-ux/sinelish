@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AboutModal } from './components/AboutModal';
 import { AnnotationToolbar } from './components/AnnotationToolbar';
+import { CompactStudioBar } from './components/CompactStudioBar';
+import { CountdownOverlay } from './components/CountdownOverlay';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SessionLibrary } from './components/SessionLibrary';
@@ -54,6 +56,8 @@ function loadInitialSettings(): StudioSettings {
 
 function StudioWorkspace() {
   const [settings, setSettings] = useState<StudioSettings>(loadInitialSettings);
+  // Start in Compact Mini Tool Mode by default; user expands to Full Studio when desired
+  const [viewMode, setViewMode] = useState<'compact' | 'full'>('compact');
   const [activeTool, setActiveTool] = useState<AnnotationTool>('pointer');
   const [annotationColor, setAnnotationColor] = useState<string>(ANNOTATION_COLORS[0]);
   const [strokeWidth, setStrokeWidth] = useState<number>(6);
@@ -74,12 +78,16 @@ function StudioWorkspace() {
   const [desktopSources, setDesktopSources] = useState<DesktopCaptureSource[]>([]);
   const pendingRegionFlowRef = useRef<boolean>(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Master persistent compositing canvas (never unmounts across compact <-> full transitions!)
+  const masterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Visible preview canvas mounted inside Full Studio
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const customBgImageRef = useRef<HTMLImageElement | null>(null);
   const watermarkLogoImageRef = useRef<HTMLImageElement | null>(null);
 
   // Real-time interactive refs for 60fps canvas loop (zero React setState inside rAF)
   const settingsRef = useRef(settings);
+  const viewModeRef = useRef(viewMode);
   const regionRef = useRef<CaptureRegion>(region);
   const isSelectingRegionRef = useRef<boolean>(false);
   const annotationsRef = useRef<AnnotationItem[]>([]);
@@ -112,6 +120,10 @@ function StudioWorkspace() {
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
 
   // Sync HTML lang, dir, theme class, and persist settings cleanly
   useEffect(() => {
@@ -198,8 +210,21 @@ function StudioWorkspace() {
     setClips((prev) => [clip, ...prev]);
   }, []);
 
+  // Automatically collapse to Compact Recording Bar right after countdown ends for peak video quality
+  const handleRecordingActuallyStarted = useCallback(() => {
+    setIsSelectingRegion(false);
+    setViewMode('compact');
+  }, []);
+
+  // Automatically expand to Full Studio once a clip is saved so the user can review/trim/download
+  const handleRecordingFinished = useCallback((saved: boolean) => {
+    if (saved) {
+      setViewMode('full');
+    }
+  }, []);
+
   const recorder = useRecorderEngine({
-    canvasRef,
+    canvasRef: masterCanvasRef,
     settings,
     getMixedAudioStream: audioMixer.getMixedAudioStream,
     attachSystemStream: audioMixer.attachSystemStream,
@@ -207,7 +232,44 @@ function StudioWorkspace() {
     onNotify: notify,
     t,
     onClipCreated: handleClipCreated,
+    onRecordingActuallyStarted: handleRecordingActuallyStarted,
+    onRecordingFinished: handleRecordingFinished,
   });
+
+  // Sync Electron desktop window size/mode with viewMode and recording state
+  useEffect(() => {
+    const bridge = window.proScreenDesktop;
+    if (!bridge?.setWindowMode) return;
+    if (viewMode === 'full') {
+      bridge.setWindowMode('expanded');
+    } else if (recorder.status === 'recording' || recorder.status === 'paused') {
+      bridge.setWindowMode('recording-compact');
+    } else {
+      bridge.setWindowMode('compact');
+    }
+  }, [viewMode, recorder.status]);
+
+  // Sync Electron centered full-monitor Countdown Overlay
+  useEffect(() => {
+    const bridge = window.proScreenDesktop;
+    if (!bridge?.showCountdownOverlay) return;
+    bridge.showCountdownOverlay(recorder.countdownValue, t.countdownHintF10);
+  }, [recorder.countdownValue, t.countdownHintF10]);
+
+  // Subscribe to Electron OS-level global F10 Stop Recording shortcut
+  useEffect(() => {
+    const bridge = window.proScreenDesktop;
+    if (!bridge?.onGlobalStopRecording) return;
+    return bridge.onGlobalStopRecording(() => {
+      if (
+        recorder.status === 'recording' ||
+        recorder.status === 'paused' ||
+        recorder.status === 'countdown'
+      ) {
+        recorder.stopRecording();
+      }
+    });
+  }, [recorder]);
 
   // Reset region overlay if screen is disconnected
   useEffect(() => {
@@ -238,7 +300,7 @@ function StudioWorkspace() {
     recorder.countdownValue,
   ]);
 
-  // Master Canvas 2D Compositing Loop
+  // Master Canvas 2D Compositing Loop (renders onto persistent masterCanvas, blits to previewCanvas when expanded)
   useEffect(() => {
     let rafId = 0;
     let lastRenderTime = 0;
@@ -268,7 +330,7 @@ function StudioWorkspace() {
 
       const targetIntervalMs = isActiveMotion
         ? 1000 / Math.max(24, settingsRef.current.fps)
-        : 180;
+        : 220;
 
       if (lastRenderTime !== 0 && now - lastRenderTime < targetIntervalMs) {
         return;
@@ -297,13 +359,14 @@ function StudioWorkspace() {
         keystrokesRef.current = keystrokesRef.current.filter((k) => now - k.timestamp <= 1650);
       }
 
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (canvas && ctx) {
+      const masterCanvas = masterCanvasRef.current;
+      const masterCtx = masterCanvas?.getContext('2d');
+      if (masterCanvas && masterCtx) {
+        // Countdown is rendered by CountdownOverlay (not baked onto canvas)
         renderStudioFrame({
-          ctx,
-          width: canvas.width,
-          height: canvas.height,
+          ctx: masterCtx,
+          width: masterCanvas.width,
+          height: masterCanvas.height,
           nowMs: now,
           settings: settingsRef.current,
           captureMode: liveRefs.current.captureMode,
@@ -323,8 +386,24 @@ function StudioWorkspace() {
           keystrokes: keystrokesRef.current,
           pointerPos: pointerPosRef.current,
           lowerThirdProgress: lowerThirdProgressRef.current,
-          countdownValue: liveRefs.current.countdownValue,
+          countdownValue: null,
         });
+
+        // Only blit to visible preview canvas when expanded to Full Studio (zero preview cost in Compact Mode!)
+        if (viewModeRef.current === 'full') {
+          const previewCanvas = previewCanvasRef.current;
+          const previewCtx = previewCanvas?.getContext('2d');
+          if (previewCanvas && previewCtx) {
+            previewCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+            previewCtx.drawImage(
+              masterCanvas,
+              0,
+              0,
+              previewCanvas.width,
+              previewCanvas.height
+            );
+          }
+        }
       }
     };
 
@@ -343,9 +422,22 @@ function StudioWorkspace() {
     };
   }, []);
 
-  // Global Keyboard Shortcuts (Alt+R, Alt+P, Alt+M, Alt+Z, Alt+L, Alt+K) + Privacy-Safe Keystroke HUD
+  // Global Keyboard Shortcuts (F10 Stop, Alt+R, Alt+P, Alt+M, Alt+Z, Alt+L, Alt+K) + Keystroke HUD
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Primary F10 shortcut: immediately stop & save recording (or cancel countdown)
+      if (e.key === 'F10') {
+        e.preventDefault();
+        if (
+          recorder.status === 'recording' ||
+          recorder.status === 'paused' ||
+          recorder.status === 'countdown'
+        ) {
+          recorder.stopRecording();
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTextInput = Boolean(
         target &&
@@ -433,19 +525,19 @@ function StudioWorkspace() {
     async (openRegionAfter: boolean) => {
       pendingRegionFlowRef.current = openRegionAfter;
 
-      // In Electron desktop build, show native live-thumbnail Screen/Window picker first
       if (window.proScreenDesktop?.getDesktopSources) {
+        setViewMode('full');
         setSourcePickerOpen(true);
         await fetchDesktopSources();
         return;
       }
 
-      // In standard browsers, use native getDisplayMedia() OS picker directly
       const ok = await recorder.requestScreenCapture(
         undefined,
         openRegionAfter ? 'region' : 'screen'
       );
       if (ok && openRegionAfter) {
+        setViewMode('full');
         setRegion((prev) => ({ ...prev, enabled: true }));
         setIsSelectingRegion(true);
       } else if (ok) {
@@ -463,6 +555,7 @@ function StudioWorkspace() {
       openRegionAfter ? 'region' : 'screen'
     );
     if (ok && openRegionAfter) {
+      setViewMode('full');
       setRegion((prev) => ({ ...prev, enabled: true }));
       setIsSelectingRegion(true);
     } else if (ok) {
@@ -655,7 +748,7 @@ function StudioWorkspace() {
     const payload = JSON.stringify(
       {
         app: 'ProScreen Studio Pro (UyghurAI)',
-        version: '1.1.0',
+        version: '1.2.0',
         exportedAt: new Date().toISOString(),
         settings: {
           ...settings,
@@ -728,169 +821,245 @@ function StudioWorkspace() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100">
-      <TopBar
-        t={t}
-        language={settings.language}
-        theme={settings.theme}
-        status={recorder.status}
-        elapsedSec={recorder.elapsedSec}
-        autoStopRemainingSec={recorder.autoStopRemainingSec}
-        estimatedBytes={recorder.estimatedBytes}
-        canvasSize={recorder.canvasSize}
-        fps={settings.fps}
-        onToggleLanguage={() =>
-          setSettings((prev) => ({
-            ...prev,
-            language: prev.language === 'ug' ? 'en' : 'ug',
-          }))
-        }
-        onToggleTheme={() =>
-          setSettings((prev) => ({
-            ...prev,
-            theme: prev.theme === 'dark' ? 'light' : 'dark',
-          }))
-        }
-        onOpenAbout={() => setAboutOpen(true)}
+    <>
+      {/* Persistent off-layout master compositing canvas: never unmounts across Compact <-> Full transitions */}
+      <canvas
+        ref={masterCanvasRef}
+        width={recorder.canvasSize.width}
+        height={recorder.canvasSize.height}
+        aria-hidden="true"
+        className="fixed -left-[9999px] top-0 w-[160px] h-[90px] opacity-0 pointer-events-none"
       />
 
-      {/* Main 3-Column Studio Workspace */}
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 lg:px-6 py-4 grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)_310px] gap-4 items-start">
-        {/* Session Library Sidebar */}
-        <div className="order-3 lg:order-1">
-          <SessionLibrary
+      {viewMode === 'compact' ? (
+        <CompactStudioBar
+          t={t}
+          language={settings.language}
+          theme={settings.theme}
+          status={recorder.status}
+          captureMode={recorder.captureMode}
+          hasLiveScreen={recorder.hasLiveScreen}
+          hasLiveWebcam={recorder.hasLiveWebcam}
+          hasLiveMic={recorder.hasLiveMic}
+          hasActiveSource={recorder.hasActiveSource}
+          regionEnabled={region.enabled}
+          elapsedSec={recorder.elapsedSec}
+          autoStopRemainingSec={recorder.autoStopRemainingSec}
+          vuLevel={audioMixer.vuLevel}
+          countdown={settings.countdown}
+          canvasSize={recorder.canvasSize}
+          fps={settings.fps}
+          clipsCount={clips.length}
+          markersCount={recorder.markers.length}
+          onSelectScreen={() => initiateScreenSelection(false)}
+          onSelectRegionFlow={() => initiateScreenSelection(true)}
+          onStartWebcamOnly={() => {
+            setRegion(DEFAULT_CAPTURE_REGION);
+            setIsSelectingRegion(false);
+            recorder.startWebcamOnlyMode();
+          }}
+          onStopAllSources={() => {
+            setRegion(DEFAULT_CAPTURE_REGION);
+            setIsSelectingRegion(false);
+            recorder.stopAllSources();
+          }}
+          onToggleMic={() => {
+            handleToggleMic(!recorder.hasLiveMic);
+          }}
+          onToggleWebcam={() => {
+            handleToggleWebcam(!recorder.hasLiveWebcam);
+          }}
+          onChangeCountdown={(c) => setSettings((prev) => ({ ...prev, countdown: c }))}
+          onStartRecording={recorder.startRecording}
+          onPauseOrResume={recorder.pauseOrResume}
+          onStopRecording={recorder.stopRecording}
+          onDiscardRecording={recorder.discardRecording}
+          onAddMarker={recorder.addMarker}
+          onExpandToFull={() => setViewMode('full')}
+          onToggleLanguage={() =>
+            setSettings((prev) => ({
+              ...prev,
+              language: prev.language === 'ug' ? 'en' : 'ug',
+            }))
+          }
+          onToggleTheme={() =>
+            setSettings((prev) => ({
+              ...prev,
+              theme: prev.theme === 'dark' ? 'light' : 'dark',
+            }))
+          }
+          onOpenAbout={() => setAboutOpen(true)}
+        />
+      ) : (
+        <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100">
+          <TopBar
             t={t}
-            clips={clips}
-            onRenameClip={(id, title) =>
-              setClips((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
-            }
-            onPreviewClip={(clip) => setPreviewClip(clip)}
-            onDownloadClip={handleDownloadClip}
-            onDeleteClip={handleDeleteClip}
-          />
-        </div>
-
-        {/* Central Stage: Annotation Toolbar + Live Canvas + Workflow Controls */}
-        <div className="order-1 lg:order-2 flex flex-col gap-3 min-w-0">
-          <AnnotationToolbar
-            t={t}
-            activeTool={activeTool}
-            color={annotationColor}
-            strokeWidth={strokeWidth}
-            zoomActive={zoomActive}
-            lowerThirdVisible={settings.lowerThird.visible}
-            hasAnnotations={annotations.length > 0}
-            onSelectTool={setActiveTool}
-            onSelectColor={setAnnotationColor}
-            onSelectStrokeWidth={setStrokeWidth}
-            onUndo={() => setAnnotations((prev) => prev.slice(0, -1))}
-            onClearAll={() => setAnnotations([])}
-            onToggleZoom={() => setZoomActive((prev) => !prev)}
-            onResetZoom={() => {
-              setZoomActive(false);
-              zoomStateRef.current.targetX = 0.5;
-              zoomStateRef.current.targetY = 0.5;
-            }}
-            onToggleLowerThird={() =>
+            language={settings.language}
+            theme={settings.theme}
+            status={recorder.status}
+            elapsedSec={recorder.elapsedSec}
+            autoStopRemainingSec={recorder.autoStopRemainingSec}
+            estimatedBytes={recorder.estimatedBytes}
+            canvasSize={recorder.canvasSize}
+            fps={settings.fps}
+            onCompactMode={() => setViewMode('compact')}
+            onToggleLanguage={() =>
               setSettings((prev) => ({
                 ...prev,
-                lowerThird: { ...prev.lowerThird, visible: !prev.lowerThird.visible },
+                language: prev.language === 'ug' ? 'en' : 'ug',
               }))
             }
-          />
-
-          <StudioCanvas
-            t={t}
-            canvasRef={canvasRef}
-            canvasSize={recorder.canvasSize}
-            sourceNativeDims={recorder.sourceNativeDims}
-            aspectRatio={settings.aspectRatio}
-            status={recorder.status}
-            captureMode={recorder.captureMode}
-            hasLiveScreen={recorder.hasLiveScreen}
-            hasActiveSource={recorder.hasActiveSource}
-            region={region}
-            isSelectingRegion={isSelectingRegion}
-            markersCount={recorder.markers.length}
-            countdown={settings.countdown}
-            activeTool={activeTool}
-            zoomActive={zoomActive}
-            onPointerDown={handleCanvasPointerDown}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerUp={handleCanvasPointerUp}
-            onPointerLeave={handleCanvasPointerLeave}
-            onSelectScreen={() => initiateScreenSelection(false)}
-            onSelectRegionFlow={() => initiateScreenSelection(true)}
-            onStartWebcamOnly={() => {
-              setRegion(DEFAULT_CAPTURE_REGION);
-              setIsSelectingRegion(false);
-              recorder.startWebcamOnlyMode();
-            }}
-            onStopAllSources={() => {
-              setRegion(DEFAULT_CAPTURE_REGION);
-              setIsSelectingRegion(false);
-              recorder.stopAllSources();
-            }}
-            onUpdateRegion={setRegion}
-            onToggleRegionSelection={(open) => {
-              if (open && !region.enabled) {
-                setRegion((prev) => ({ ...prev, enabled: true }));
-              }
-              setIsSelectingRegion(open);
-            }}
-            onApplyRegion={() => {
-              setRegion((prev) => ({ ...prev, enabled: true }));
-              setIsSelectingRegion(false);
-              notify('success', t.toastRegionApplied);
-            }}
-            onResetRegion={() => {
-              setRegion(DEFAULT_CAPTURE_REGION);
-              setIsSelectingRegion(false);
-              notify('info', t.toastRegionCleared);
-            }}
-            onChangeCountdown={(c) => setSettings((prev) => ({ ...prev, countdown: c }))}
-            onStartRecording={recorder.startRecording}
-            onPauseOrResume={recorder.pauseOrResume}
-            onStopRecording={recorder.stopRecording}
-            onDiscardRecording={recorder.discardRecording}
-            onAddMarker={recorder.addMarker}
-            onTakeSnapshot={recorder.takeSnapshot}
-          />
-        </div>
-
-        {/* Inspector Controls Panel */}
-        <div className="order-2 lg:order-3">
-          <InspectorPanel
-            t={t}
-            settings={settings}
-            codecLabel={recorder.activeCodec.label}
-            isRecording={recorder.status !== 'idle'}
-            hasLiveWebcam={recorder.hasLiveWebcam}
-            hasLiveMic={recorder.hasLiveMic}
-            hasSystemAudio={audioMixer.hasSystemAudio}
-            vuLevel={audioMixer.vuLevel}
-            devices={recorder.devices}
-            onRefreshDevices={recorder.refreshDevices}
-            onSelectMicDevice={handleSelectMicDevice}
-            onSelectCamDevice={handleSelectCamDevice}
-            onUpdateSettings={setSettings}
-            onToggleWebcam={handleToggleWebcam}
-            onToggleMic={handleToggleMic}
-            onUploadBgImage={handleUploadBgImage}
-            onUploadLogoImage={handleUploadLogoImage}
-            onUploadCustomFont={handleUploadCustomFont}
-            onResetCustomFont={() =>
-              setSettings((prev) => ({ ...prev, customFontName: null }))
+            onToggleTheme={() =>
+              setSettings((prev) => ({
+                ...prev,
+                theme: prev.theme === 'dark' ? 'light' : 'dark',
+              }))
             }
+            onOpenAbout={() => setAboutOpen(true)}
           />
-        </div>
-      </main>
 
-      {/* Clean UyghurAI Footer */}
-      <footer className="px-4 lg:px-6 py-3 border-t border-slate-200 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-        <span>{t.footerCredit}</span>
-        <span>{t.footerOfflineNote}</span>
-      </footer>
+          {/* Main 3-Column Full Studio Workspace */}
+          <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 lg:px-6 py-4 grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)_310px] gap-4 items-start">
+            {/* Session Library Sidebar */}
+            <div className="order-3 lg:order-1">
+              <SessionLibrary
+                t={t}
+                clips={clips}
+                onRenameClip={(id, title) =>
+                  setClips((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
+                }
+                onPreviewClip={(clip) => setPreviewClip(clip)}
+                onDownloadClip={handleDownloadClip}
+                onDeleteClip={handleDeleteClip}
+              />
+            </div>
+
+            {/* Central Stage: Annotation Toolbar + Live Canvas + Workflow Controls */}
+            <div className="order-1 lg:order-2 flex flex-col gap-3 min-w-0">
+              <AnnotationToolbar
+                t={t}
+                activeTool={activeTool}
+                color={annotationColor}
+                strokeWidth={strokeWidth}
+                zoomActive={zoomActive}
+                lowerThirdVisible={settings.lowerThird.visible}
+                hasAnnotations={annotations.length > 0}
+                onSelectTool={setActiveTool}
+                onSelectColor={setAnnotationColor}
+                onSelectStrokeWidth={setStrokeWidth}
+                onUndo={() => setAnnotations((prev) => prev.slice(0, -1))}
+                onClearAll={() => setAnnotations([])}
+                onToggleZoom={() => setZoomActive((prev) => !prev)}
+                onResetZoom={() => {
+                  setZoomActive(false);
+                  zoomStateRef.current.targetX = 0.5;
+                  zoomStateRef.current.targetY = 0.5;
+                }}
+                onToggleLowerThird={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    lowerThird: { ...prev.lowerThird, visible: !prev.lowerThird.visible },
+                  }))
+                }
+              />
+
+              <StudioCanvas
+                t={t}
+                canvasRef={previewCanvasRef}
+                canvasSize={recorder.canvasSize}
+                sourceNativeDims={recorder.sourceNativeDims}
+                aspectRatio={settings.aspectRatio}
+                status={recorder.status}
+                captureMode={recorder.captureMode}
+                hasLiveScreen={recorder.hasLiveScreen}
+                hasActiveSource={recorder.hasActiveSource}
+                region={region}
+                isSelectingRegion={isSelectingRegion}
+                markersCount={recorder.markers.length}
+                countdown={settings.countdown}
+                activeTool={activeTool}
+                zoomActive={zoomActive}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerLeave={handleCanvasPointerLeave}
+                onSelectScreen={() => initiateScreenSelection(false)}
+                onSelectRegionFlow={() => initiateScreenSelection(true)}
+                onStartWebcamOnly={() => {
+                  setRegion(DEFAULT_CAPTURE_REGION);
+                  setIsSelectingRegion(false);
+                  recorder.startWebcamOnlyMode();
+                }}
+                onStopAllSources={() => {
+                  setRegion(DEFAULT_CAPTURE_REGION);
+                  setIsSelectingRegion(false);
+                  recorder.stopAllSources();
+                }}
+                onUpdateRegion={setRegion}
+                onToggleRegionSelection={(open) => {
+                  if (open && !region.enabled) {
+                    setRegion((prev) => ({ ...prev, enabled: true }));
+                  }
+                  setIsSelectingRegion(open);
+                }}
+                onApplyRegion={() => {
+                  setRegion((prev) => ({ ...prev, enabled: true }));
+                  setIsSelectingRegion(false);
+                  notify('success', t.toastRegionApplied);
+                }}
+                onResetRegion={() => {
+                  setRegion(DEFAULT_CAPTURE_REGION);
+                  setIsSelectingRegion(false);
+                  notify('info', t.toastRegionCleared);
+                }}
+                onChangeCountdown={(c) => setSettings((prev) => ({ ...prev, countdown: c }))}
+                onStartRecording={recorder.startRecording}
+                onPauseOrResume={recorder.pauseOrResume}
+                onStopRecording={recorder.stopRecording}
+                onDiscardRecording={recorder.discardRecording}
+                onAddMarker={recorder.addMarker}
+                onTakeSnapshot={recorder.takeSnapshot}
+              />
+            </div>
+
+            {/* Inspector Controls Panel */}
+            <div className="order-2 lg:order-3">
+              <InspectorPanel
+                t={t}
+                settings={settings}
+                codecLabel={recorder.activeCodec.label}
+                isRecording={recorder.status !== 'idle'}
+                hasLiveWebcam={recorder.hasLiveWebcam}
+                hasLiveMic={recorder.hasLiveMic}
+                hasSystemAudio={audioMixer.hasSystemAudio}
+                vuLevel={audioMixer.vuLevel}
+                devices={recorder.devices}
+                onRefreshDevices={recorder.refreshDevices}
+                onSelectMicDevice={handleSelectMicDevice}
+                onSelectCamDevice={handleSelectCamDevice}
+                onUpdateSettings={setSettings}
+                onToggleWebcam={handleToggleWebcam}
+                onToggleMic={handleToggleMic}
+                onUploadBgImage={handleUploadBgImage}
+                onUploadLogoImage={handleUploadLogoImage}
+                onUploadCustomFont={handleUploadCustomFont}
+                onResetCustomFont={() =>
+                  setSettings((prev) => ({ ...prev, customFontName: null }))
+                }
+              />
+            </div>
+          </main>
+
+          {/* Clean UyghurAI Footer */}
+          <footer className="px-4 lg:px-6 py-3 border-t border-slate-200 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <span>{t.footerCredit}</span>
+            <span>{t.footerOfflineNote}</span>
+          </footer>
+        </div>
+      )}
+
+      {/* Full-Screen Centered Big Countdown Overlay */}
+      <CountdownOverlay t={t} countdownValue={recorder.countdownValue} />
 
       {/* Modals & Toasts */}
       {sourcePickerOpen && (
@@ -926,7 +1095,7 @@ function StudioWorkspace() {
       )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </>
   );
 }
 

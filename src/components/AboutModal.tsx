@@ -30,6 +30,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   }, [onClose]);
 
   const shortcuts = [
+    { keys: 'F10', desc: t.shortcutStopF10 },
     { keys: 'Alt + R', desc: t.shortcutStartStop },
     { keys: 'Alt + P', desc: t.shortcutPause },
     { keys: 'Alt + M', desc: t.shortcutMute },
@@ -48,16 +49,23 @@ export const AboutModal: React.FC<AboutModalProps> = ({
       <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-[#131A2A] border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h2
-              id="about-modal-title"
-              className="text-base font-bold text-slate-900 dark:text-white"
-            >
-              {t.aboutTitle}
-            </h2>
-            <p className="text-xs text-sky-600 dark:text-sky-400 font-medium mt-0.5">
-              {t.orgName} · {t.versionLabel}
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="./app-icon.png"
+              alt={t.appName}
+              className="w-10 h-10 rounded-xl object-cover shadow-xs shrink-0"
+            />
+            <div>
+              <h2
+                id="about-modal-title"
+                className="text-base font-bold text-slate-900 dark:text-white"
+              >
+                {t.aboutTitle}
+              </h2>
+              <p className="text-xs text-sky-600 dark:text-sky-400 font-medium mt-0.5">
+                {t.orgName} · {t.versionLabel}
+              </p>
+            </div>
           </div>
           <button
             type="button"

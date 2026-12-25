@@ -47,6 +47,8 @@ interface UseRecorderEngineParams {
     toastRecorderError: string;
   };
   onClipCreated: (clip: RecordedClip) => void;
+  onRecordingActuallyStarted?: () => void;
+  onRecordingFinished?: (saved: boolean) => void;
 }
 
 export interface RecorderEngineHandle {
@@ -91,6 +93,8 @@ export function useRecorderEngine({
   onNotify,
   t,
   onClipCreated,
+  onRecordingActuallyStarted,
+  onRecordingFinished,
 }: UseRecorderEngineParams): RecorderEngineHandle {
   const [status, setStatus] = useState<RecordingStatus>('idle');
   const [captureMode, setCaptureMode] = useState<CaptureMode>('screen');
@@ -115,6 +119,7 @@ export function useRecorderEngine({
   const markersRef = useRef<ClipMarker[]>([]);
   const discardFlagRef = useRef(false);
   const countdownTimerRef = useRef<number | null>(null);
+  const startDelayTimerRef = useRef<number | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
   const elapsedSecRef = useRef(0);
   const statusRef = useRef<RecordingStatus>('idle');
@@ -183,6 +188,10 @@ export function useRecorderEngine({
     if (countdownTimerRef.current !== null) {
       window.clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;
+    }
+    if (startDelayTimerRef.current !== null) {
+      window.clearTimeout(startDelayTimerRef.current);
+      startDelayTimerRef.current = null;
     }
     if (elapsedTimerRef.current !== null) {
       window.clearInterval(elapsedTimerRef.current);
@@ -546,6 +555,7 @@ export function useRecorderEngine({
         if (discardFlagRef.current) {
           chunksRef.current = [];
           onNotify('info', t.toastRecDiscarded);
+          onRecordingFinished?.(false);
           return;
         }
 
@@ -553,6 +563,7 @@ export function useRecorderEngine({
         chunksRef.current = [];
 
         if (blob.size === 0) {
+          onRecordingFinished?.(false);
           return;
         }
 
@@ -585,6 +596,7 @@ export function useRecorderEngine({
 
         onClipCreated(clip);
         onNotify('success', t.toastRecSaved);
+        onRecordingFinished?.(true);
         appendLocalLog('INFO', 'recorder', `Saved clip (${clip.sizeBytes} bytes, ${clip.durationSec}s)`);
       };
 
@@ -620,6 +632,7 @@ export function useRecorderEngine({
     nativeDims.width,
     onClipCreated,
     onNotify,
+    onRecordingFinished,
     stopRecordingInternal,
     t,
   ]);
@@ -636,7 +649,11 @@ export function useRecorderEngine({
 
     const count = settingsRef.current.countdown;
     if (count === 0) {
-      beginMediaRecording();
+      onRecordingActuallyStarted?.();
+      startDelayTimerRef.current = window.setTimeout(() => {
+        startDelayTimerRef.current = null;
+        beginMediaRecording();
+      }, 90);
       return;
     }
 
@@ -652,12 +669,17 @@ export function useRecorderEngine({
           countdownTimerRef.current = null;
         }
         setCountdownValue(null);
-        beginMediaRecording();
+        // Switch UI / Electron window into compact recording mode right as countdown vanishes
+        onRecordingActuallyStarted?.();
+        startDelayTimerRef.current = window.setTimeout(() => {
+          startDelayTimerRef.current = null;
+          beginMediaRecording();
+        }, 120);
       } else {
         setCountdownValue(remaining);
       }
     }, 1000);
-  }, [beginMediaRecording, onNotify, t.toastSelectSourceFirst]);
+  }, [beginMediaRecording, onNotify, onRecordingActuallyStarted, t.toastSelectSourceFirst]);
 
   const pauseOrResume = useCallback(() => {
     const rec = recorderRef.current;

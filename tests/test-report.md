@@ -1,34 +1,33 @@
-# QA Test Execution & Security Audit Report — ProScreen Studio Pro
+# QA Test Report — ProScreen Studio Pro (`v1.2.0`)
 
 **تەۋەلىكى:** زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI)  
-**نەشرى:** `v1.1.0`  
-**تېست ۋاقتى:** 2026-12-25
+**تېست ۋاقتى:** 2026-12-25  
+**ئومۇمىي نەتىجە:** **100% ئۆتتى (ALL PASS — 15/15 Automated Tests + Browser Visual & Functional Verification + Zero Console/Network Errors)**
 
 ---
 
-## 1. ئومۇمىي خۇلاسە (Executive Summary)
+## 1. ئاپتوماتىك تېست نەتىجىلىرى (`npx --yes tsx --test`)
 
-| كۆرسەتكۈچ (Metric) | نەتىجە (Result) |
-|---|---|
-| ئاپتوماتىك يۇنىت/ئىنتېگراتسىيە/بىخەتەرلىك تېست سانى | **14 / 14 PASS (%100)** |
-| توركۆرگۈچ E2E / UI / RTL / كۆچمە ئېكران تەكشۈرۈشلىرى | **PASS (%100)** |
-| TypeScript (`tsc --noEmit`) ۋە `vite build` | **0 خاتالىق (PASS)** |
-| سىرتقى تور تەلىپى (External Network Requests) | **0 (PASS)** |
-| Console خاتالىقى / ئاگاھلاندۇرۇش | **0 Error, 0 Warning** |
-
----
-
-## 2. تېست تۈرلىرى بويىچە نەتىجە جەدۋىلى (Detailed Results)
-
-| تېست تۈرى | تېست ID / مەنبە | ھالىتى | ئىزاھات |
+| تۈر | تېست سانى | نەتىجە | تەپسىلاتى |
 |---|---|---|---|
-| يۇنىت تېست (Unit) | `TC-U01` — `TC-U08` (`tests/unit/studio-engine.test.ts`) | **PASS** | كودېك، ئېنىقلىق ۋە `16:9/9:16/1:1/4:3` نىسبەت، سىلىق چوڭايتىش، دائىرە كېسىش (`normalizeRegionRect`/`computeRegionCropRect`/`createAspectRegionPreset`)، كۇنۇپكا كۆرسەتكۈچى (`formatKeystrokeLabel`) ۋە بۆلەك بەلگىسى تەرتىپلەش %100 ئۆتتى. |
-| ئىنتېگراتسىيە (Integration) | `TC-I01`, `TC-I01b`, `TC-I02` (`tests/integration/i18n-and-state.test.ts`) | **PASS** | ئۇيغۇرچە ↔ ئىنگلىزچە لۇغەت %100 ماس؛ يەرلىك خاتىرىلەش سۈزگۈچى URL/ئېلخەت/توكېننى پاكىز يوشۇرىدۇ. |
-| بىخەتەرلىك (Security & SBOM) | `TC-S01` — `TC-S03` (`tests/security/static-audit.test.ts`) | **PASS** | خىتاي API/CDN/AI مودېلى نۆل؛ `fetch`/`XHR`/تاشقى URL نۆل؛ `eval`/`innerHTML`/`.env` ئوقۇش نۆل. |
-| E2E / UI / RTL | 1440×900 & 390×844 (Headless Chromium) | **PASS** | سىناق ئېكرانى پۈتۈنلەي يوق قىلىنغان؛ پاكىز مەنبە تاللاش باشلىنىش ئېكرانى (ئېكران/كۆزنەك، دائىرە تاللاش، پەقەت كامېرا)، نىسبەت، ئاپتوماتىك توختىتىش، ئۈسكۈنە تاللىغۇچ، Keystroke HUD ۋە `Alt+K` تولۇق دەلىللەندى. |
+| يۇنىت تېست (`tests/unit/studio-engine.test.ts`) | 8 | **PASS (8/8)** | كودېك تاللاش، Canvas ئېنىقلىقى ۋە نىسبىتى (`16:9`/`9:16`/`1:1`/`4:3`)، سىلىق چوڭايتىش، ۋاقىت/ھەجىم ھېسابلاش، كېسىش، دائىرە كېسىش، كۇنۇپكا كۆرسەتكۈچى، بۆلەك بەلگىسى |
+| ئىنتېگراتسىيە تېست (`tests/integration/i18n-and-state.test.ts`) | 4 | **PASS (4/4)** | ئۇيغۇرچە/ئىنگلىزچە لۇغەت %100 تەڭلىكى، سۈكۈتتىكى RTL، يەرلىك خاتىرە مەخپىيەتلىك تازىلىشى، `v1.2.0` كىچىك ھالەت/`F10` تېكىستلىرى ۋە سىنبەلگە ھۆججەتلىرى (`public/app-icon.png`, `electron/icon.png`, `build/icon.ico`, `build/icon.png`) |
+| ستاتىك بىخەتەرلىك تېست (`tests/security/static-audit.test.ts`) | 3 | **PASS (3/3)** | خىتاي API/CDN/مودېل نۆل، سىرتقى تور/تېلېمېتىرىيە چاقىرىقى نۆل، XSS/`eval`/`.env` ئوقۇش نۆل |
 
 ---
 
-## 3. بايقالغان ۋە تۈزىتىلگەن خاتالىقلار (`v1.1.0`)
+## 2. تىپ تەكشۈرۈش ۋە قۇرۇش (TypeScript & Production Build)
 
-1. **كۆچمە ئېكراندا (390×844) باشلىنىش ئېكرانىنىڭ ئۈستى قىرقىلىشى (Medium):** مەنبە تاللانمىغان ھالەتتە `aspect-video` مۇقىم ئېگىزلىك كىچىك ئېكراندا 3 كارتىنى قىرقىۋەتكەن؛ كىچىك ئېكراندا تەبىئىي سوزۇلۇش (`w-full sm:aspect-video` ۋە `relative sm:absolute`) بىلەن تۈزىتىلىپ قايتا دەلىللەندى.
+- `npm run lint` (`tsc --noEmit`): **PASS (0 errors)**
+- `npm run build` (`vite build`): **PASS (dist/ پاكىز ياسالدى)**
+
+---
+
+## 3. توركۆرگۈچ UI ۋە ئىنكاسچانلىق تەكشۈرۈشى (`playwright-cli` — Headless Chromium)
+
+| تەكشۈرۈش تۈرى | كۆرۈنۈش ئۆلچىمى | نەتىجە |
+|---|---|---|
+| كىچىك قورال ھالىتىدە قوزغىلىش (Compact Startup, Uyghur RTL) | `1440×900` | **PASS** — `dir="rtl"`، كىچىك قورال بالدىقى ئېكران ئوتتۇرىسىدا پاكىز كۆرۈندى، مەخسۇس ئەپ سىنبەلگىسى يۈكلەندى، `F10` ئەسكەرتمىسى كۆرۈندى |
+| تولۇق ستۇدىيىگە كېڭەيتىش ۋە قايتا يىغىش (`compact ↔ full`) | `1440×900` | **PASS** — «تولۇق كۆزنەك» تولۇق 3 ئىستونلۇق ستۇدىيىنى ئاچتى، «كىچىك ھالەت» قايتا يىغدى |
+| ئىنگلىزچە LTR ۋە كۆچمە ئۈسكۈنە لايىھەسى | `390×844` | **PASS** — `dir="ltr"`، توغرىسىغا تېشىپ كېتىش نۆل (`scrollWidth <= innerWidth`) |
+| Console خاتالىق ۋە تاشقى تور چاقىرىقى | بارلىق كۆرۈنۈش | **PASS** — `0 errors, 0 warnings, 0 external requests` |

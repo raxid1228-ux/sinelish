@@ -1,7 +1,7 @@
 # Technical Specification — ProScreen Studio Pro
 
 **تەۋەلىكى:** زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI)  
-**نەشرى:** `v1.1.0`
+**نەشرى:** `v1.2.0`
 
 ---
 
@@ -10,75 +10,74 @@
 ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (100% Client-Side SPA + Optional Offline Electron Shell) ئىجرا بولىدىغان React + TypeScript + HTML5 Canvas + Web Audio API قوللىنىشچان پروگراممىسىدۇر.
 
 ```
-[Capture Source Selection (Clean Launchpad — No Demo Screen)]
-  ├─ Browser: navigator.mediaDevices.getDisplayMedia()
-  ├─ Desktop (Electron): desktopCapturer IPC Source Picker Modal
-  └─ Webcam-Only: navigator.mediaDevices.getUserMedia({ video: deviceId })
+[Startup: Compact Mini Tool Mode (viewMode = 'compact')]
+  ├─ Electron Window: 860×280, alwaysOnTop: true, backgroundThrottling: false
+  ├─ Actions: Pick Screen / Region Capture / Webcam-Only / Mic / PiP / Start Rec / Expand Full Studio
+  └─ Click "Expand" ─► Full Studio Workspace (Electron 1440×900, resizable)
            │
            ▼
-[Optional Interactive Region Crop Selector (x, y, w, h in normalized 0..1)]
-           │
+[Start Recording ─► Full-Screen Centered Big Countdown (3 → 2 → 1)]
+  ├─ Browser: Full-viewport CountdownOverlay (fixed inset-0 z-[100])
+  └─ Electron: Frameless transparent click-through centered BrowserWindow (460×320)
+           │ (after countdown clears + 120ms pre-record settle)
            ▼
-[Canvas 2D Compositor (16:9 / 9:16 / 1:1 / 4:3, 30/60fps)]
-  ├─ Studio Frame (Gradients / Custom Image / Padding / Radius)
-  ├─ Cropped Screen or Full Webcam + Smooth Zoom & Pan
-  ├─ Live Annotations + Laser Pointer + Click Ripples + Spotlight
-  ├─ Keystroke HUD Overlay (fades out over 1.6s)
-  ├─ Webcam PiP + Custom Watermark + Animated Lower-Third
+[Auto-Collapse to Compact Recording Mode ('recording-compact')]
+  ├─ Persistent Off-Layout Master Canvas (<canvas ref={masterCanvasRef} />)
+  │   └─ Never unmounts across compact ↔ full transitions (zero dropped frames)
+  │   └─ Preview blit to visible <StudioCanvas> ONLY runs when viewMode === 'full'
+  ├─ Canvas 2D Compositor (16:9 / 9:16 / 1:1 / 4:3, 30/60fps) + Web Audio API Mixer
+  └─ MediaRecorder API (canvas.captureStream(fps) + mixed audio)
            │
-           ▼
-[canvas.captureStream(fps) + Web Audio API Mixer] ─► [MediaRecorder API]
-                                                          │
-                                          ┌───────────────┴───────────────┐
-                                          ▼                               ▼
-                                [Auto-Stop Timer]               [Chapter Markers (Alt+K)]
-                                          └───────────────┬───────────────┘
-                                                          ▼
-                                            [Session Library & Quick Trimmer]
+           ▼ (Press F10 anywhere / Electron globalShortcut('F10') / Stop Button / Auto-Stop Timer)
+[Stop & Save Clip ─► Auto-Expand to Full Studio & Session Library / Quick Trimmer]
 ```
 
 ---
 
-## 2. `v1.1.0` يېڭى مودۇل ۋە تېخنىكىلىق لايىھىلەر (New Technical Designs)
+## 2. `v1.2.0` يېڭى مودۇل ۋە تېخنىكىلىق لايىھىلەر
 
-### 2.1 سىناق ئېكرانىنى چىقىرىۋېتىش ۋە پاكىز باشلىنىش تاختىسى
-- `canvasRenderer.ts` دىن تەقلىدىي IDE/سىناق ئېكرانى (`drawStudioDemoScene`) پۈتۈنلەي ئۆچۈرۈلدى.
-- ھېچقانداق سىن مەنبەسى ئۇلانمىغان ھالەتتە (`!hasLiveScreen && !isWebcamOnlyActive`), `StudioCanvas` ئۈستىدە پاكىز مەنبە تاللاش تاختىسى كۆرۈنىدۇ:
-  1. **ئېكران / كۆزنەك / بەتكۈچ تاللاش** (توركۆرگۈچتە `getDisplayMedia`، Electron دا يەرلىك `SourcePickerModal`).
-  2. **دائىرە تاللاپ سىنغا ئېلىش** (ئېكران ئۇلانغاندىن كېيىن بىۋاسىتە دائىرە تاللاش ھالىتىنى ئاچىدۇ).
-  3. **پەقەت كامېرا سىنغا ئېلىش** (`captureMode = 'webcam-only'`، `getUserMedia` ئېقىمىنى ئاساسىي Canvas قا چىقىرىدۇ).
+### 2.1 كىچىك قورال ھالىتى ۋە ئۈزۈلمەس Canvas بىرىكتۈرۈش (`masterCanvasRef` Architecture)
+- **كۆرۈنۈش ھالىتى (`viewMode: 'compact' | 'full'`):**
+  - سۈكۈتتە `'compact'` ھالەتتە قوزغىلىدۇ (`CompactStudioBar.tsx`).
+  - تولۇق كۆزنەك (`'full'`) كە كېڭەيگەندە `TopBar`، `StudioCanvas`، `StudioInspector` ۋە `SessionLibrary` كۆرۈنىدۇ.
+- **مۇقىم ئارقا قاتلام Master Canvas:**
+  - `masterCanvasRef` پۈتۈن ئەپ ھاياتىدا ئۈزۈلمەي DOM دا تۇرىدۇ (كۆرۈنمەيدىغان ئورۇندا). `canvas.captureStream(fps)` بىۋاسىتە شۇ `masterCanvasRef` تىن ئېلىنىدۇ.
+  - `viewMode === 'full'` بولغاندىلا `previewCanvasRef` قا كادىر كۆچۈرۈلىدۇ (`drawImage`). سىنغا ئېلىش جەريانىدا دېتال `'compact'` قا كىچىكلىگەندە چوڭ كۆزنەك قايتا سىزىلمايدۇ — CPU/GPU يۈكى تۆۋەنلەپ سىن سۈپىتى ۋە 60fps مۇقىملىقىغا كاپالەتلىك قىلىنىدۇ.
 
-### 2.2 دائىرە تاللاپ سىنغا ئېلىش ماتورى (Region / Area Capture Pipeline)
-- **سانلىق مەلۇمات قۇرۇلمىسى:** `CaptureRegion { enabled: boolean; x: number; y: number; width: number; height: number }` (0..1 نورماللاشتۇرۇلغان كوئوردىنات).
-- **تەھرىرلەش ھالىتى (`isSelectingRegion`):**
-  - مەنبە ئېكراننى تولۇق كۆرسىتىپ، سىرتىنى يېرىم سۈزۈك قاراڭغۇ پەردە بىلەن يېپىپ، تاللانغان رايوننى يورۇق كۆك رامكا ۋە 4 بۇلۇڭ تۇتقۇچى بىلەن كۆرسىتىدۇ.
-  - نىسبەت تېز تاللاش (`Free`, `16:9`, `9:16`, `4:3`, `1:1`) ۋە جانلىق پىكسېل چوڭلۇقى (`W × H`) كۆرسىتىلىدۇ.
-  - «جەزملەش» نى باسقاندا `canvasRenderer.ts` سىن مەنبەسىنى `computeRegionCropRect()` ئارقىلىق پەقەت شۇ `(sx, sy, sw, sh)` دائىرىسىدىن كېسىپ سىزىدۇ؛ نەتىجىدە چىقىرىلغان سىندا پەقەت تاللانغان رايونلا كۆرۈنىدۇ.
+### 2.2 چوڭ تەتۈر ساناق ۋە 120ms تىنچلىنىش كېچىكتۈرۈشى
+- **`CountdownOverlay.tsx`:** توركۆرگۈچتە پۈتۈن كۆرۈنۈش ئوتتۇرىسىدا چوڭ سان (`text-[110px]` / `text-[150px]`)، ئۇيغۇرچە يېتەكچى ۋە `F10` ئەسكەرتمىسى كۆرسىتىدۇ.
+- **Electron Countdown Window (`electron/main.cjs`):** `proscreen:countdown-overlay` IPC قانىلى ئارقىلىق ئاساسىي ئېكراننىڭ دەل ئوتتۇرىسىدا رامكىسىز، سۈزۈك، چېكىش ئۆتىدىغان (`setIgnoreMouseEvents(true)`) `460×320` كۆزنەك ئېچىپ ساننى كۆرسىتىدۇ ۋە تۈگىگەندە دەرھال تاقايدۇ.
+- **`120ms` تىنچلىنىش (`useRecorderEngine.ts`):** تەتۈر ساناق نۆلگە يېتىپ يوشۇرۇنغاندىن كېيىن `120ms` ساقلاپ ئاندىن `MediaRecorder.start(250)` نى قوزغىتىدۇ؛ بۇ ئارقىلىق تەتۈر ساناق قاتلىمىنىڭ سىننىڭ بىرىنچى كادىرىغا چۈشۈپ قېلىشىنىڭ ئالدى ئېلىنىدۇ.
 
-### 2.3 چىقىرىش نىسبىتى (Aspect Ratio Presets)
-- `resolveCanvasDimensions(preset, aspectRatio, nativeW, nativeH)`:
-  - `16:9` (1920×1080 / 1280×720)
-  - `9:16` (1080×1920 / 720×1280 — قىسقا سىن/Reels/Shorts)
-  - `1:1` (1080×1080 / 720×720 — چاسا)
-  - `4:3` (1440×1080 / 960×720)
+### 2.3 Electron كۆزنەك ھالەتلىرى ۋە `F10` سىستېما تېزلەتمىسى
+- **IPC قاناللىرى (`electron/preload.cjs` + `src/types/desktop.d.ts`):**
+  - `proscreen:set-window-mode`:
+    - `'compact'` — `860×280`، ئېكران ئوتتۇرىسىدا، `alwaysOnTop: true`.
+    - `'recording-compact'` — `680×104`، ئېكراننىڭ يۇقىرىقى ئوتتۇرىسىدا، `alwaysOnTop: true` (سىنغا ئېلىش جەريانىدا ئېكراننى توسمايدۇ).
+    - `'expanded'` — `1440×900` (ئېكران چوڭلۇقىغا ماسلىشىدۇ)، `alwaysOnTop: false`.
+  - `globalShortcut.register('F10', ...)`: باشقا پروگراممىلار ئۈستىدە ئىشلەۋاتقان تەقدىردىمۇ `F10` باسقاندا `proscreen:global-stop-recording` سىگنالىنى ئەۋەتىپ سىننى دەرھال توختىتىپ ساقلايدۇ، ھەمدە `will-quit` دا تېزلەتمىنى پاكىز بىكار قىلىدۇ.
+  - `webPreferences.backgroundThrottling: false`: كۆزنەك فوكۇستىن چىققاندا `requestAnimationFrame` ۋە `MediaRecorder` نىڭ ئاستىلاپ قېلىشىنىڭ ئالدىنى ئالىدۇ.
 
-### 2.4 ئۈسكۈنە تاللاش (Media Device Selection)
-- `navigator.mediaDevices.enumerateDevices()` ئارقىلىق `audioinput` ۋە `videoinput` تىزىملىكىنى ئوقۇپ، تاللانغان `deviceId` نى `getUserMedia({ audio: { deviceId: { exact } } })` ۋە `video: { deviceId: { exact } }` قا بېرىدۇ؛ `devicechange` ھادىسىسىدە ئاپتوماتىك يېڭىلىنىدۇ.
-
-### 2.5 كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD)
-- `window` `keydown` تىڭشىغۇچى ئارقىلىق ئىشلەتكۈچى باسقان كۇنۇپكا بىرىكمىلىرىنى (`formatKeystrokeEvent`) قېلىپلاشتۇرۇپ، پارول/كىرگۈزۈش رامكىسى (`INPUT`/`TEXTAREA`) ئىچىدە مەخپىيەتلىك ئۈچۈن ئاپتوماتىك توختىتىدۇ، ھەمدە Canvas نىڭ تۆۋەنكى ئوتتۇرىسىدا 1.6 سېكۇنت كۆرسىتىپ سىلىق غايىب قىلىدۇ.
-
-### 2.6 ۋاقىتلىق ئاپتوماتىك توختىتىش ۋە سىن بۆلەك بەلگىسى (Auto-Stop & Chapter Markers)
-- **Auto-Stop:** `autoStopMinutes` (`0 | 1 | 5 | 15 | 30`). سىنغا ئېلىش ۋاقتى تەڭشەلگەن چەككە يەتكەندە `stopRecording()` ئاپتوماتىك چاقىرىلىپ سىن بىخەتەر ساقلىنىدۇ.
-- **Chapter Markers (`Alt + K`):** ھەر بىر `RecordedClip` تەركىبىدە `markers: ClipMarker[]` (`{ id, timeSec, label }`) ساقلىنىدۇ؛ `TrimmerModal` دا بۆلەك بەلگىلىرىنى چېكىپ بىۋاسىتە شۇ ۋاقىتقا سەكرىگىلى ياكى Trim Start/End قىلىپ بېكىتكىلى بولىدۇ.
-
-### 2.7 Electron ئۈستەل يۈزى ئېكران/كۆزنەك تاللىغۇچى (Desktop Source Picker IPC)
-- `electron/main.cjs` ئىچىدە `ipcMain.handle('proscreen:get-sources')` ۋە `ipcMain.handle('proscreen:select-source')` قوشۇلۇپ، `electron/preload.cjs` ئارقىلىق `window.proScreenDesktop` غا بىخەتەر (`contextIsolation: true`) ئۇلىنىدۇ. ئىشلەتكۈچى كۆپ ئېكران ياكى پروگرامما كۆزنىكىنى كىچىك رەسىم بىلەن تاللىيالايدۇ.
+### 2.4 مەخسۇس ئەپ سىنبەلگىسى (App Icon Assets)
+- `public/app-icon.png` (`256×256` PNG) — توركۆرگۈچ Favicon، `TopBar`، `CompactStudioBar`، `AboutModal`.
+- `electron/icon.png` (`512×512` PNG) — Electron `BrowserWindow` ۋە ۋەزىپە بالدىقى سىنبەلگىسى.
+- `build/icon.ico` (كۆپ ئۆلچەملىك `256/128/64/48/32/16` ICO) + `build/icon.png` — `electron-builder.yml` ئارقىلىق Windows `Setup.exe` قاچىلىغۇچ ۋە قوزغىتىش ھۆججىتىگە بىرىكتۈرۈلىدۇ.
 
 ---
 
-## 3. بىخەتەرلىك مودېلى (Security & Privacy Model)
+## 3. ئىلگىرىكى يادرولۇق مودۇللار (`v1.0.0` – `v1.1.0`)
 
-- كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD) `INPUT` / `TEXTAREA` / `contentEditable` ئىچىدە ئاپتوماتىك ئېتىلىپ، شەخسىي تېكىست ياكى پاروللارنىڭ سىنغا چۈشۈپ قېلىشىنىڭ ئالدىنى ئالىدۇ.
-- Electron `desktopCapturer` پەقەت ئىشلەتكۈچىنىڭ بىۋاسىتە بۇيرۇقى بىلەن ئىشلەيدۇ، بارلىق سىرتقى URL ۋە يېڭى كۆزنەكلەر چەكلەنگەن.
+- **دائىرە تاللاپ سىنغا ئېلىش (`CaptureRegion`):** `0..1` نورماللاشتۇرۇلغان كوئوردىنات، `computeRegionCropRect()` ئارقىلىق دەل پىكسېل كېسىش، `Free / 16:9 / 9:16 / 4:3 / 1:1` نىسبەتلىرى.
+- **چىقىرىش نىسبىتى (`resolveCanvasDimensions`):** `16:9`، `9:16`، `1:1`، `4:3`.
+- **ئۈسكۈنە تاللاش (`enumerateDevices`):** مىكروفون ۋە كامېرا تاللاش، `devicechange` ئاپتوماتىك يېڭىلاش.
+- **كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD):** `INPUT`/`TEXTAREA`/`contentEditable` دا مەخپىيەتلىك ئۈچۈن ئاپتوماتىك توختىتىلىدۇ.
+- **ئاپتوماتىك توختىتىش (`autoStopMinutes`) ۋە بۆلەك بەلگىسى (`Alt + K` / `ClipMarker`).**
+- **Electron `desktopCapturer` IPC مەنبە تاللىغۇچ (`SourcePickerModal`).**
+
+---
+
+## 4. بىخەتەرلىك مودېلى (Security & Privacy Model)
+
+- كۇنۇپكا كۆرسەتكۈچى `INPUT` / `TEXTAREA` / `contentEditable` ئىچىدە ئاپتوماتىك ئېتىلىدۇ.
+- Electron دا `contextIsolation: true`، `nodeIntegration: false`، بارلىق سىرتقى URL ۋە يېڭى كۆزنەكلەر چەكلەنگەن؛ `globalShortcut` پروگرامما تاقالغاندا پاكىز بىكار قىلىنىدۇ.
 - %100 تورسىز، نۆل سىرتقا ئۇلىنىش، خىتاي API/CDN/AI مودېللىرى نۆل.

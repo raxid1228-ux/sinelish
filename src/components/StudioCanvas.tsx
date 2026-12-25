@@ -562,6 +562,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>{t.stopRecording}</span>
+                <kbd
+                  dir="ltr"
+                  className="px-1.5 py-0.5 rounded bg-rose-800/80 text-[10px] font-mono-tabular"
+                >
+                  F10
+                </kbd>
               </button>
 
               {isActive && (

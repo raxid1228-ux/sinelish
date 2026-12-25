@@ -5,4 +5,12 @@ contextBridge.exposeInMainWorld('proScreenDesktop', {
   platform: process.platform,
   getDesktopSources: () => ipcRenderer.invoke('proscreen:get-sources'),
   selectDesktopSource: (sourceId) => ipcRenderer.invoke('proscreen:select-source', sourceId),
+  setWindowMode: (mode) => ipcRenderer.invoke('proscreen:set-window-mode', mode),
+  showCountdownOverlay: (value, hintText) =>
+    ipcRenderer.invoke('proscreen:countdown-overlay', value, hintText),
+  onGlobalStopRecording: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('proscreen:global-stop-recording', listener);
+    return () => ipcRenderer.removeListener('proscreen:global-stop-recording', listener);
+  },
 });

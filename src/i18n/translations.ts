@@ -13,6 +13,15 @@ export interface TranslationDictionary {
   themeDark: string;
   themeLight: string;
   aboutBtn: string;
+  // Compact Mini Tool Mode & Countdown HUD
+  compactModeBtn: string;
+  expandStudioBtn: string;
+  compactTitle: string;
+  compactSubtitle: string;
+  compactHintF10: string;
+  countdownHintF10: string;
+  savedClipsQuick: string;
+  shortcutStopF10: string;
   // Clean Capture Launchpad (No Demo Screen)
   launchpadTitle: string;
   launchpadSubtitle: string;
@@ -239,6 +248,14 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     themeDark: 'قاراڭغۇ ھالەت',
     themeLight: 'يورۇق ھالەت',
     aboutBtn: 'قۇرال ھەققىدە',
+    compactModeBtn: 'كىچىك ھالەت',
+    expandStudioBtn: 'تولۇق كۆزنەك',
+    compactTitle: 'كۆزنەك ئىكران سىنغا ئېلىش قۇرالى',
+    compactSubtitle: 'تېز سىنغا ئېلىش قۇرالى',
+    compactHintF10: 'سىنغا ئېلىشنى ئاخىرلاشتۇرۇش: F10',
+    countdownHintF10: 'تەتۈر ساناق ئۆچكەندىن كېيىن دېتال كىچىك ھالەتكە ئۆتىدۇ · توختىتىش: F10',
+    savedClipsQuick: 'ساقلانغان سىن',
+    shortcutStopF10: 'سىنغا ئېلىشنى ئاخىرلاشتۇرۇش (تېز كۇنۇپكا)',
     launchpadTitle: 'سىنغا ئېلىش مەنبەسىنى تاللاڭ',
     launchpadSubtitle: 'پۈتۈن ئېكران، پروگرامما كۆزنىكى، خاس دائىرە ياكى پەقەت كامېرانى تاللاپ سىنغا ئېلىشنى باشلاڭ.',
     captureFullScreenTitle: 'ئېكران / كۆزنەك تاللاش',
@@ -398,7 +415,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     importSettingsBtn: 'تەڭشەكلەرنى ئەسلىگە كەلتۈرۈش',
     exportLogsBtn: 'يەرلىك خاتىرىنى چۈشۈرۈش',
     cleanResetBtn: 'بارلىق تەڭشەكلەرنى تازىلاش',
-    versionLabel: 'نەشرى: v1.1.0',
+    versionLabel: 'نەشرى: v1.2.0',
     footerCredit: 'زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI) — شەرقىي تۈركىستانلىقلار ئۈچۈن پاكىز ۋە ئەركىن قۇرال',
     footerOfflineNote: '%100 تورسىز ئىشلەيدۇ · ھېچقانداق سىن ياكى ئۇچۇر سىرتقا يوللانمايدۇ',
     toastSelectSourceFirst: 'ئالدى بىلەن سىنغا ئالىدىغان ئېكران، دائىرە ياكى كامېرانى تاللاڭ.',
@@ -444,6 +461,14 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     themeDark: 'Dark Mode',
     themeLight: 'Light Mode',
     aboutBtn: 'About',
+    compactModeBtn: 'Compact Mode',
+    expandStudioBtn: 'Full Studio',
+    compactTitle: 'Window Screen Recording Tool',
+    compactSubtitle: 'Quick Screen Capture Tool',
+    compactHintF10: 'Stop & Save Recording: F10',
+    countdownHintF10: 'Switching to compact mode automatically · Press F10 to stop',
+    savedClipsQuick: 'Saved Clips',
+    shortcutStopF10: 'Stop & Save Recording (Global F10)',
     launchpadTitle: 'Choose Capture Source',
     launchpadSubtitle: 'Select a full screen, application window, custom crop region, or webcam-only mode to begin.',
     captureFullScreenTitle: 'Screen / Window / Tab',
@@ -603,7 +628,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     importSettingsBtn: 'Import Settings',
     exportLogsBtn: 'Download Local Logs',
     cleanResetBtn: 'Clean Reset All Data',
-    versionLabel: 'Version: v1.1.0',
+    versionLabel: 'Version: v1.2.0',
     footerCredit: 'UyghurAI Software Group — Clean, open-minded tools built for East Turkistanis',
     footerOfflineNote: '100% offline execution · Zero external requests or uploads',
     toastSelectSourceFirst: 'Please select a screen, region, or webcam source first.',
