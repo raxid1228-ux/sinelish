@@ -5,7 +5,7 @@ npmRebuild: false
 buildDependenciesFromSource: false
 directories:
   output: release
-  buildResources: build
+  buildResources: packaging
 files:
   - dist/**/*
   - electron/**/*
@@ -14,7 +14,7 @@ files:
 extraMetadata:
   main: electron/main.cjs
 win:
-  icon: build/icon.ico
+  icon: packaging/icon.ico
   target:
     - target: nsis
       arch:
@@ -26,7 +26,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: ProScreen Studio Pro
-  installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
-  installerHeaderIcon: build/icon.ico
+  installerIcon: packaging/icon.ico
+  uninstallerIcon: packaging/icon.ico
+  installerHeaderIcon: packaging/icon.ico
   deleteAppDataOnUninstall: true

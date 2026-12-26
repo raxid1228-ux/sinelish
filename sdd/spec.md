@@ -61,7 +61,7 @@ ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (
 ### 2.4 مەخسۇس ئەپ سىنبەلگىسى (App Icon Assets)
 - `public/app-icon.png` (`256×256` PNG) — توركۆرگۈچ Favicon، `TopBar`، `CompactStudioBar`، `AboutModal`.
 - `electron/icon.png` (`512×512` PNG) — Electron `BrowserWindow` ۋە ۋەزىپە بالدىقى سىنبەلگىسى.
-- `build/icon.ico` (كۆپ ئۆلچەملىك `256/128/64/48/32/16` ICO) + `build/icon.png` — `electron-builder.yml` ئارقىلىق Windows `Setup.exe` قاچىلىغۇچ ۋە قوزغىتىش ھۆججىتىگە بىرىكتۈرۈلىدۇ.
+- `electron/icon.ico` (كۆپ ئۆلچەملىك `256/128/64/48/32/16` ICO) — `electron-builder.yml` ئارقىلىق Windows `Setup.exe` قاچىلىغۇچ ۋە قوزغىتىش ھۆججىتىگە بىرىكتۈرۈلىدۇ.
 
 ---
 

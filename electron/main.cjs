@@ -38,9 +38,9 @@ function applyDesktopWindowMode(win, mode) {
 
   if (mode === 'recording-compact') {
     if (win.isMaximized()) win.unmaximize();
-    win.setMinimumSize(520, 96);
-    const w = Math.min(680, workArea.width - 40);
-    const h = 104;
+    win.setMinimumSize(520, 108);
+    const w = Math.min(720, workArea.width - 40);
+    const h = 116;
     const x = Math.round(workArea.x + (workArea.width - w) / 2);
     const y = Math.round(workArea.y + workArea.height - h - 20);
     win.setBounds({ x, y, width: w, height: h }, true);
@@ -50,9 +50,9 @@ function applyDesktopWindowMode(win, mode) {
 
   // Default: Compact Mini Tool Mode
   if (win.isMaximized()) win.unmaximize();
-  win.setMinimumSize(540, 220);
-  const w = Math.min(860, workArea.width - 40);
-  const h = 280;
+  win.setMinimumSize(540, 260);
+  const w = Math.min(890, workArea.width - 40);
+  const h = 348;
   const x = Math.round(workArea.x + (workArea.width - w) / 2);
   const y = Math.round(workArea.y + 48);
   win.setBounds({ x, y, width: w, height: h }, true);
@@ -153,8 +153,8 @@ function registerDesktopIpcHandlers() {
 
 function createMainWindow() {
   const workArea = screen.getPrimaryDisplay().workArea;
-  const initW = Math.min(860, workArea.width - 40);
-  const initH = 280;
+  const initW = Math.min(890, workArea.width - 40);
+  const initH = 348;
 
   mainWindow = new BrowserWindow({
     width: initW,

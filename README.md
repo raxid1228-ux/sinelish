@@ -61,7 +61,7 @@ npx --yes tsx --test tests/unit/studio-engine.test.ts tests/integration/i18n-and
 - `sdd/adr.md` — بىناكارلىق قارار خاتىرىلىرى (ADR)
 - `CHANGELOG.md` — نەشر يېڭىلاش خاتىرىسى (`v1.2.0`)
 - `tests/` — تولۇق 4 باسقۇچلۇق QA تېست پىلانى، تېست كودلىرى ۋە دوكلاتى
-- `electron/` & `electron-builder.yml` — Windows ئۈچۈن `%100 تورسىز` ئۈستەل يۈزى ئورالمىسى (`build/icon.ico` بىلەن)
+- `electron/` & `electron-builder.yml` — Windows ئۈچۈن `%100 تورسىز` ئۈستەل يۈزى ئورالمىسى (`electron/icon.ico` بىلەن)
 - `.github/workflows/release-windows.yml` — GitHub Releases غا ئاپتوماتىك `Setup.exe` ۋە `SHA256SUMS.txt` قوشۇش ئېقىمى
 
 ## Windows `Setup.exe` نى GitHub Release غا ئاپتوماتىك قوشۇش

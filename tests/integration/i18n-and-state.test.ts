@@ -61,7 +61,7 @@ test('TC-I03: v1.2.0 compact mode, F10 shortcut labels, and custom icon assets e
   const root = process.cwd();
   assert.equal(fs.existsSync(path.join(root, 'public', 'app-icon.png')), true, 'public/app-icon.png missing');
   assert.equal(fs.existsSync(path.join(root, 'electron', 'icon.png')), true, 'electron/icon.png missing');
-  assert.equal(fs.existsSync(path.join(root, 'build', 'icon.ico')), true, 'build/icon.ico missing');
-  assert.equal(fs.existsSync(path.join(root, 'build', 'icon.png')), true, 'build/icon.png missing');
+  assert.equal(fs.existsSync(path.join(root, 'packaging', 'icon.ico')), true, 'packaging/icon.ico missing');
+  assert.equal(fs.existsSync(path.join(root, 'packaging', 'icon.png')), true, 'packaging/icon.png missing');
 });
 

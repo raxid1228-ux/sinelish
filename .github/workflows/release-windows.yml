@@ -2,31 +2,69 @@ name: Build & Release Windows Setup.exe
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release version tag (e.g. v1.0.0)'
-        required: true
-        default: 'v1.0.0'
+        description: 'Release version tag (leave default to use package.json version, e.g. v1.2.0)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows-setup:
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Resolve release version and tag
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $pkgVer = [string]$pkg.version
+          $inputTag = "${{ github.event.inputs.release_tag }}".Trim()
+          $refName = "${{ github.ref_name }}".Trim()
+          $refType = "${{ github.ref_type }}".Trim()
+
+          if ($inputTag) {
+            $tag = $inputTag
+          } elseif ($refType -eq "tag" -and $refName.StartsWith("v")) {
+            $tag = $refName
+          } else {
+            $tag = "v$pkgVer"
+          }
+
+          if (-not $tag.StartsWith("v")) {
+            $tag = "v$tag"
+          }
+          $version = $tag.TrimStart("v")
+
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved release tag: $tag (version: $version)"
 
       - name: Install project dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
@@ -43,11 +81,11 @@ jobs:
       - name: Package ProScreen Studio Pro Setup.exe
         shell: pwsh
         run: |
-          $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
-          if (-not $tag -or $tag -eq "main" -or $tag -eq "master") { $tag = "v1.0.0" }
-          $version = $tag.TrimStart("v")
+          $version = "${{ steps.meta.outputs.version }}"
           npm version $version --no-git-tag-version --allow-same-version
           npx electron-builder --win nsis --x64 --config electron-builder.yml --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem -Path release
 
       - name: Generate SHA-256 Checksums
         shell: pwsh
@@ -63,22 +101,31 @@ jobs:
           } | Out-File -Encoding utf8 release/SHA256SUMS.txt
           Get-Content release/SHA256SUMS.txt
 
+      - name: Upload Setup.exe Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProScreen-Studio-Pro-${{ steps.meta.outputs.tag }}-win-x64
+          path: |
+            release/*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Publish Setup.exe & SHA256SUMS.txt to GitHub Release
-        shell: pwsh
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ProScreen Studio Pro ${{ steps.meta.outputs.tag }} (UyghurAI)
+          body: |
+            ## ProScreen Studio Pro ${{ steps.meta.outputs.tag }} — UyghurAI
+            - 100% Offline-First Windows x64 Installer (`ProScreen-Studio-Pro-Setup-${{ steps.meta.outputs.version }}.exe`)
+            - SHA-256 checksum verification (`SHA256SUMS.txt`)
+            - Compact Uyghur National Style startup tool mode, centered countdown, global `F10` stop shortcut, and custom region capture.
+          files: |
+            release/*.exe
+            release/SHA256SUMS.txt
+          overwrite_files: true
+          make_latest: true
+          fail_on_unmatched_files: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
-          if (-not $tag -or $tag -eq "main" -or $tag -eq "master") { $tag = "v1.0.0" }
-          $assets = @()
-          Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $assets += $_.FullName }
-          $assets += (Resolve-Path "release/SHA256SUMS.txt").Path
-          $ErrorActionPreference = 'Continue'
-          gh release view $tag *> $null
-          $exists = ($LASTEXITCODE -eq 0)
-          $ErrorActionPreference = 'Stop'
-          if ($exists) {
-            gh release upload $tag @assets --clobber
-          } else {
-            gh release create $tag @assets --title "ProScreen Studio Pro $tag (UyghurAI)" --notes "100% Offline-First Windows installer (Setup.exe) and SHA-256 checksums for ProScreen Studio Pro by UyghurAI Software Group."
-          }
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
