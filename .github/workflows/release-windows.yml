@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release version tag (leave default to use package.json version, e.g. v1.2.0)'
+        description: 'Release version tag (leave empty to use package.json version, e.g. v1.3.0)'
         required: false
         default: ''
 
@@ -120,7 +120,7 @@ jobs:
             ## ProScreen Studio Pro ${{ steps.meta.outputs.tag }} — UyghurAI
             - 100% Offline-First Windows x64 Installer (`ProScreen-Studio-Pro-Setup-${{ steps.meta.outputs.version }}.exe`)
             - SHA-256 checksum verification (`SHA256SUMS.txt`)
-            - Compact Uyghur National Style startup tool mode, centered countdown, global `F10` stop shortcut, and custom region capture.
+            - Frameless modern floating Uyghur-style mini HUD, bottom-right System Tray recording mode (hidden from Taskbar), global `F10` instant stop & expand to Full Studio, and custom region capture.
           files: |
             release/*.exe
             release/SHA256SUMS.txt

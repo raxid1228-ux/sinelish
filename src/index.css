@@ -23,6 +23,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Frameless Electron floating window drag regions & transparency */
+.desktop-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+html.desktop-floating-transparent,
+html.desktop-floating-transparent body {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
 /* Custom sleek range slider styling */
 input[type="range"].studio-slider {
   -webkit-appearance: none;

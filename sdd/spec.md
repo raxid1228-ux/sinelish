@@ -1,83 +1,72 @@
 # Technical Specification — ProScreen Studio Pro
 
 **تەۋەلىكى:** زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI)  
-**نەشرى:** `v1.2.0`
+**نەشرى:** `v1.3.0`
 
 ---
 
 ## 1. سىستېما قۇرۇلمىسى (System Architecture)
 
-ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (100% Client-Side SPA + Optional Offline Electron Shell) ئىجرا بولىدىغان React + TypeScript + HTML5 Canvas + Web Audio API قوللىنىشچان پروگراممىسىدۇر.
+ProScreen Studio Pro بولسا پۈتۈنلەي خېرىدار تەرەپتە (100% Client-Side SPA + Offline Frameless Electron Desktop Shell) ئىجرا بولىدىغان React + TypeScript + HTML5 Canvas + Web Audio API قوللىنىشچان پروگراممىسىدۇر.
 
 ```
-[Startup: Compact Mini Tool Mode (viewMode = 'compact')]
-  ├─ Electron Window: 860×280, alwaysOnTop: true, backgroundThrottling: false
-  ├─ Actions: Pick Screen / Region Capture / Webcam-Only / Mic / PiP / Start Rec / Expand Full Studio
-  └─ Click "Expand" ─► Full Studio Workspace (Electron 1440×900, resizable)
+[Startup: Modern Frameless Floating Mini HUD (viewMode = 'compact')]
+  ├─ Electron: BrowserWindow({ frame: false, transparent: true, alwaysOnTop: true, 760×258 })
+  ├─ UI: Uyghur National Craft (Hotan Adlas ribbon, Kashgar Lapis + Gold, -webkit-app-region: drag)
+  └─ Click "تولۇق كۆزنەك" ─► Full Studio ('expanded', 1440×900, custom frameless window controls)
            │
            ▼
 [Start Recording ─► Full-Screen Centered Big Countdown (3 → 2 → 1)]
   ├─ Browser: Full-viewport CountdownOverlay (fixed inset-0 z-[100])
-  └─ Electron: Frameless transparent click-through centered BrowserWindow (460×320)
-           │ (after countdown clears + 120ms pre-record settle)
+  └─ Electron: Frameless transparent click-through centered BrowserWindow (480×330, setContentProtection(true))
+           │ (countdown clears + 120ms pre-record settle)
            ▼
-[Auto-Collapse to Compact Recording Mode ('recording-compact')]
-  ├─ Persistent Off-Layout Master Canvas (<canvas ref={masterCanvasRef} />)
-  │   └─ Never unmounts across compact ↔ full transitions (zero dropped frames)
-  │   └─ Preview blit to visible <StudioCanvas> ONLY runs when viewMode === 'full'
-  ├─ Canvas 2D Compositor (16:9 / 9:16 / 1:1 / 4:3, 30/60fps) + Web Audio API Mixer
-  └─ MediaRecorder API (canvas.captureStream(fps) + mixed audio)
+[Auto-Hide to Bottom-Right Windows System Tray ('recording-tray')]
+  ├─ Electron: win.setSkipTaskbar(true) + win.setContentProtection(true) + win.hide()
+  ├─ System Tray (Tray + Menu): Custom Uyghur icon in bottom-right notification area
+  ├─ Persistent Off-Layout Master Canvas (<canvas ref={masterCanvasRef} />) + backgroundThrottling: false
+  └─ MediaRecorder API (canvas.captureStream(fps) + Web Audio API mixed stream)
            │
-           ▼ (Press F10 anywhere / Electron globalShortcut('F10') / Stop Button / Auto-Stop Timer)
-[Stop & Save Clip ─► Auto-Expand to Full Studio & Session Library / Quick Trimmer]
+           ▼ (Press F10 anywhere / Electron globalShortcut('F10') / Tray Stop / Auto-Stop)
+[Instant Stop & Restore from Tray ─► Full Studio ('expanded', setSkipTaskbar(false), show & focus)]
 ```
 
 ---
 
-## 2. `v1.2.0` يېڭى مودۇل ۋە تېخنىكىلىق لايىھىلەر
+## 2. `v1.3.0` يېڭى مودۇل ۋە تېخنىكىلىق لايىھىلەر
 
-### 2.1 كىچىك قورال ھالىتى ۋە ئۈزۈلمەس Canvas بىرىكتۈرۈش (`masterCanvasRef` Architecture)
-- **كۆرۈنۈش ھالىتى (`viewMode: 'compact' | 'full'`):**
-  - سۈكۈتتە `'compact'` ھالەتتە قوزغىلىدۇ (`CompactStudioBar.tsx`).
-  - تولۇق كۆزنەك (`'full'`) كە كېڭەيگەندە `TopBar`، `StudioCanvas`، `StudioInspector` ۋە `SessionLibrary` كۆرۈنىدۇ.
-- **مۇقىم ئارقا قاتلام Master Canvas:**
-  - `masterCanvasRef` پۈتۈن ئەپ ھاياتىدا ئۈزۈلمەي DOM دا تۇرىدۇ (كۆرۈنمەيدىغان ئورۇندا). `canvas.captureStream(fps)` بىۋاسىتە شۇ `masterCanvasRef` تىن ئېلىنىدۇ.
-  - `viewMode === 'full'` بولغاندىلا `previewCanvasRef` قا كادىر كۆچۈرۈلىدۇ (`drawImage`). سىنغا ئېلىش جەريانىدا دېتال `'compact'` قا كىچىكلىگەندە چوڭ كۆزنەك قايتا سىزىلمايدۇ — CPU/GPU يۈكى تۆۋەنلەپ سىن سۈپىتى ۋە 60fps مۇقىملىقىغا كاپالەتلىك قىلىنىدۇ.
+### 2.1 رامكىسىز زامانىۋىي لەيلىمە Mini HUD (`frame: false, transparent: true`)
+- **Electron (`electron/main.cjs`):**
+  - `BrowserWindow` سۈكۈتتە `frame: false`, `transparent: true`, `hasShadow: false`, `backgroundColor: '#00000000'`, `alwaysOnTop: true` بىلەن قوزغىلىدۇ (`760×258`، ئېكراننىڭ يۇقىرى ئوتتۇرىسىدا).
+  - Renderer (`src/App.tsx`) Electron مۇھىتىدا `viewMode === 'compact'` بولغاندا `<html class="desktop-floating-transparent">` نى ئاكتىپلاپ تەگلىكنى %100 سۈزۈك قىلىدۇ؛ شۇنىڭ بىلەن پەقەت ئۇيغۇرچە نەقىشلىك يۇمىلاق لەيلىمە قوراللا Windows ئۈستەل يۈزىدە لەيلەپ كۆرۈنىدۇ.
+  - `.desktop-drag` (`-webkit-app-region: drag`) ۋە `.desktop-no-drag` (`-webkit-app-region: no-drag`) ئارقىلىق لەيلىمە قورال ۋە چوڭ كۆزنەك بالدىقىنى سۆرەپ يۆتكىگىلى بولىدۇ؛ `proscreen:window-control` IPC قانىلى (`minimize` / `toggle-maximize` / `hide-to-tray` / `close`) خاس كۆزنەك كۇنۇپكىلىرىنى باشقۇرىدۇ.
 
-### 2.2 چوڭ تەتۈر ساناق ۋە 120ms تىنچلىنىش كېچىكتۈرۈشى
-- **`CountdownOverlay.tsx`:** توركۆرگۈچتە پۈتۈن كۆرۈنۈش ئوتتۇرىسىدا چوڭ سان (`text-[110px]` / `text-[150px]`)، ئۇيغۇرچە يېتەكچى ۋە `F10` ئەسكەرتمىسى كۆرسىتىدۇ.
-- **Electron Countdown Window (`electron/main.cjs`):** `proscreen:countdown-overlay` IPC قانىلى ئارقىلىق ئاساسىي ئېكراننىڭ دەل ئوتتۇرىسىدا رامكىسىز، سۈزۈك، چېكىش ئۆتىدىغان (`setIgnoreMouseEvents(true)`) `460×320` كۆزنەك ئېچىپ ساننى كۆرسىتىدۇ ۋە تۈگىگەندە دەرھال تاقايدۇ.
-- **`120ms` تىنچلىنىش (`useRecorderEngine.ts`):** تەتۈر ساناق نۆلگە يېتىپ يوشۇرۇنغاندىن كېيىن `120ms` ساقلاپ ئاندىن `MediaRecorder.start(250)` نى قوزغىتىدۇ؛ بۇ ئارقىلىق تەتۈر ساناق قاتلىمىنىڭ سىننىڭ بىرىنچى كادىرىغا چۈشۈپ قېلىشىنىڭ ئالدى ئېلىنىدۇ.
+### 2.2 سىنغا ئېلىش جەريانىدا ۋەزىپە بالدىقىدىن يوقىلىپ System Tray دا تۇرۇش (`recording-tray`)
+- **`createSystemTray()` (`electron/main.cjs`):**
+  - `electron/icon.png` نى `nativeImage.createFromPath(...).resize({ width: 20, height: 20 })` بىلەن Windows نىڭ ئوڭ تەرەپ ئاستىدىكى سىنبەلگە رايونىغا (`Tray`) قوشىدۇ.
+  - سىنغا ئېلىش باشلانغان ھامان (`viewMode === 'compact'` ۋە `status === 'recording' | 'paused'`):
+    1. `bridge.setWindowMode('recording-tray')` چاقىرىلىدۇ.
+    2. `win.setSkipTaskbar(true)` — Windows ۋەزىپە بالدىقىدىن (Taskbar) پۈتۈنلەي چىقىرىۋېتىلىدۇ.
+    3. `win.setContentProtection(true)` — كۆزنەك قايتا كۆرسىتىلسىمۇ سىنغا چۈشۈپ قېلىشىنىڭ ئالدىنى ئالىدۇ (`WDA_EXCLUDEFROMCAPTURE`).
+    4. `win.hide()` — كۆزنەك پۈتۈنلەي ئوڭ ئاستىدىكى Tray سىنبەلگىسىگە يىغىلىدۇ؛ `backgroundThrottling: false` سايىسىدا `masterCanvas` ۋە `MediaRecorder` 60fps سۈرئەتتە ئۈزۈلمەي داۋاملىشىدۇ.
+  - سىنبەلگىنى بىر چەككەندە كىچىك لەيلىمە سىن بالدىقى (`recording-compact`, `580×84`, `skipTaskbar: true`, `contentProtection: true`) كۆرۈنىدۇ ياكى قايتا يوشۇرۇلىدۇ؛ ئوڭ چەككەندە **«سىنغا ئېلىشنى توختىتىش (F10)»** تاللانمىسى چىقىدۇ.
 
-### 2.3 Electron كۆزنەك ھالەتلىرى ۋە `F10` سىستېما تېزلەتمىسى
-- **IPC قاناللىرى (`electron/preload.cjs` + `src/types/desktop.d.ts`):**
-  - `proscreen:set-window-mode`:
-    - `'compact'` — `860×280`، ئېكران ئوتتۇرىسىدا، `alwaysOnTop: true`.
-    - `'recording-compact'` — `680×104`، ئېكراننىڭ يۇقىرىقى ئوتتۇرىسىدا، `alwaysOnTop: true` (سىنغا ئېلىش جەريانىدا ئېكراننى توسمايدۇ).
-    - `'expanded'` — `1440×900` (ئېكران چوڭلۇقىغا ماسلىشىدۇ)، `alwaysOnTop: false`.
-  - `globalShortcut.register('F10', ...)`: باشقا پروگراممىلار ئۈستىدە ئىشلەۋاتقان تەقدىردىمۇ `F10` باسقاندا `proscreen:global-stop-recording` سىگنالىنى ئەۋەتىپ سىننى دەرھال توختىتىپ ساقلايدۇ، ھەمدە `will-quit` دا تېزلەتمىنى پاكىز بىكار قىلىدۇ.
-  - `webPreferences.backgroundThrottling: false`: كۆزنەك فوكۇستىن چىققاندا `requestAnimationFrame` ۋە `MediaRecorder` نىڭ ئاستىلاپ قېلىشىنىڭ ئالدىنى ئالىدۇ.
+### 2.3 `F10` بىلەن دەرھال توختىتىپ چوڭ ئېكران ستۇدىيە ھالىتىگە ئۆتۈش
+- **Electron `globalShortcut.register('F10')`:**
+  - `F10` بېسىلغان ھامان `applyDesktopWindowMode(mainWindow, 'expanded')` (`setSkipTaskbar(false)`, `setContentProtection(false)`, `show()`, `restore()`, `center()`, `focus()`) نى دەرھال ئىجرا قىلىپ، `proscreen:global-stop-recording` سىگنالىنى Renderer قا ئەۋەتىدۇ.
+- **Renderer (`src/App.tsx`):**
+  - `onGlobalStopRecording` ۋە `window` `keydown (F10)` ھەر ئىككىلىسى `recorder.stopRecording()` بىلەن بىر ۋاقىتتا دەرھال `setViewMode('full')` ۋە `window.proScreenDesktop?.setWindowMode?.('expanded')` نى ئىجرا قىلىدۇ؛ شۇنداقلا `onRecordingFinished` دىمۇ چوڭ ئېكران ھالىتىگە كاپالەتلىك قىلىدۇ.
 
-### 2.4 مەخسۇس ئەپ سىنبەلگىسى (App Icon Assets)
-- `public/app-icon.png` (`256×256` PNG) — توركۆرگۈچ Favicon، `TopBar`، `CompactStudioBar`، `AboutModal`.
-- `electron/icon.png` (`512×512` PNG) — Electron `BrowserWindow` ۋە ۋەزىپە بالدىقى سىنبەلگىسى.
-- `electron/icon.ico` (كۆپ ئۆلچەملىك `256/128/64/48/32/16` ICO) — `electron-builder.yml` ئارقىلىق Windows `Setup.exe` قاچىلىغۇچ ۋە قوزغىتىش ھۆججىتىگە بىرىكتۈرۈلىدۇ.
-
----
-
-## 3. ئىلگىرىكى يادرولۇق مودۇللار (`v1.0.0` – `v1.1.0`)
-
-- **دائىرە تاللاپ سىنغا ئېلىش (`CaptureRegion`):** `0..1` نورماللاشتۇرۇلغان كوئوردىنات، `computeRegionCropRect()` ئارقىلىق دەل پىكسېل كېسىش، `Free / 16:9 / 9:16 / 4:3 / 1:1` نىسبەتلىرى.
-- **چىقىرىش نىسبىتى (`resolveCanvasDimensions`):** `16:9`، `9:16`، `1:1`، `4:3`.
-- **ئۈسكۈنە تاللاش (`enumerateDevices`):** مىكروفون ۋە كامېرا تاللاش، `devicechange` ئاپتوماتىك يېڭىلاش.
-- **كۇنۇپكا كۆرسەتكۈچى (Keystroke HUD):** `INPUT`/`TEXTAREA`/`contentEditable` دا مەخپىيەتلىك ئۈچۈن ئاپتوماتىك توختىتىلىدۇ.
-- **ئاپتوماتىك توختىتىش (`autoStopMinutes`) ۋە بۆلەك بەلگىسى (`Alt + K` / `ClipMarker`).**
-- **Electron `desktopCapturer` IPC مەنبە تاللىغۇچ (`SourcePickerModal`).**
+### 2.4 ئورالما سىنبەلگىسى ۋە GitHub Release تۇرۇبىسى (`v1.3.0`)
+- `public/app-icon.png` (`256×256` PNG) — توركۆرگۈچ Favicon ۋە UI.
+- `electron/icon.png` (`512×512` PNG) — Electron `BrowserWindow` ۋە Windows System Tray سىنبەلگىسى.
+- `packaging/icon.ico` + `packaging/icon.png` — ئايرىم Git باشقۇرىدىغان `buildResources: packaging` مۇندەرىجىسىدە ساقلىنىپ، `electron-builder.yml` ئارقىلىق `ProScreen-Studio-Pro-Setup-1.3.0.exe` قا بىرىكتۈرۈلىدۇ.
+- `.github/workflows/release-windows.yml` — `main`/`master`/`v*` push ۋە `workflow_dispatch` دا ئاپتوماتىك `15/15` تېست، Vite build، NSIS `Setup.exe` ئورالمىسى، SHA-256 تەكشۈرۈش كودى ياساپ `softprops/action-gh-release@v2` ئارقىلىق GitHub Releases قا يوللايدۇ.
 
 ---
 
-## 4. بىخەتەرلىك مودېلى (Security & Privacy Model)
+## 3. بىخەتەرلىك مودېلى (Security & Privacy Model)
 
 - كۇنۇپكا كۆرسەتكۈچى `INPUT` / `TEXTAREA` / `contentEditable` ئىچىدە ئاپتوماتىك ئېتىلىدۇ.
-- Electron دا `contextIsolation: true`، `nodeIntegration: false`، بارلىق سىرتقى URL ۋە يېڭى كۆزنەكلەر چەكلەنگەن؛ `globalShortcut` پروگرامما تاقالغاندا پاكىز بىكار قىلىنىدۇ.
+- Electron دا `contextIsolation: true`، `nodeIntegration: false`، `sandbox: true`، بارلىق سىرتقى URL ۋە يېڭى كۆزنەكلەر چەكلەنگەن؛ `globalShortcut` ۋە `Tray` پروگرامما تاقالغاندا پاكىز بىكار قىلىنىدۇ.
 - %100 تورسىز، نۆل سىرتقا ئۇلىنىش، خىتاي API/CDN/AI مودېللىرى نۆل.

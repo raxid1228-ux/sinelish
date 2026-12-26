@@ -216,10 +216,11 @@ function StudioWorkspace() {
     setViewMode('compact');
   }, []);
 
-  // Automatically expand to Full Studio once a clip is saved so the user can review/trim/download
+  // Automatically expand to Full Studio whenever recording finishes
   const handleRecordingFinished = useCallback((saved: boolean) => {
     if (saved) {
       setViewMode('full');
+      window.proScreenDesktop?.setWindowMode?.('expanded');
     }
   }, []);
 
@@ -236,14 +237,27 @@ function StudioWorkspace() {
     onRecordingFinished: handleRecordingFinished,
   });
 
-  // Sync Electron desktop window size/mode with viewMode and recording state
+  // Sync Electron frameless floating transparency class on <html>
+  useEffect(() => {
+    const isDesktop = Boolean(window.proScreenDesktop?.isDesktop);
+    if (isDesktop && viewMode === 'compact') {
+      document.documentElement.classList.add('desktop-floating-transparent');
+    } else {
+      document.documentElement.classList.remove('desktop-floating-transparent');
+    }
+    return () => {
+      document.documentElement.classList.remove('desktop-floating-transparent');
+    };
+  }, [viewMode]);
+
+  // Sync Electron desktop window mode: hides to bottom-right System Tray (off Taskbar) when recording starts!
   useEffect(() => {
     const bridge = window.proScreenDesktop;
     if (!bridge?.setWindowMode) return;
     if (viewMode === 'full') {
       bridge.setWindowMode('expanded');
     } else if (recorder.status === 'recording' || recorder.status === 'paused') {
-      bridge.setWindowMode('recording-compact');
+      bridge.setWindowMode('recording-tray');
     } else {
       bridge.setWindowMode('compact');
     }
@@ -256,7 +270,7 @@ function StudioWorkspace() {
     bridge.showCountdownOverlay(recorder.countdownValue, t.countdownHintF10);
   }, [recorder.countdownValue, t.countdownHintF10]);
 
-  // Subscribe to Electron OS-level global F10 Stop Recording shortcut
+  // Subscribe to Electron OS-level global F10 Stop Recording shortcut -> stop AND expand to Full Studio immediately!
   useEffect(() => {
     const bridge = window.proScreenDesktop;
     if (!bridge?.onGlobalStopRecording) return;
@@ -267,9 +281,20 @@ function StudioWorkspace() {
         recorder.status === 'countdown'
       ) {
         recorder.stopRecording();
+        setViewMode('full');
+        bridge.setWindowMode?.('expanded');
       }
     });
   }, [recorder]);
+
+  // Subscribe to Electron System Tray menu view-mode requests
+  useEffect(() => {
+    const bridge = window.proScreenDesktop;
+    if (!bridge?.onRequestViewMode) return;
+    return bridge.onRequestViewMode((requestedMode) => {
+      setViewMode(requestedMode);
+    });
+  }, []);
 
   // Reset region overlay if screen is disconnected
   useEffect(() => {
@@ -425,7 +450,7 @@ function StudioWorkspace() {
   // Global Keyboard Shortcuts (F10 Stop, Alt+R, Alt+P, Alt+M, Alt+Z, Alt+L, Alt+K) + Keystroke HUD
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Primary F10 shortcut: immediately stop & save recording (or cancel countdown)
+      // Primary F10 shortcut: immediately stop & save recording AND switch to Full Studio mode
       if (e.key === 'F10') {
         e.preventDefault();
         if (
@@ -434,6 +459,8 @@ function StudioWorkspace() {
           recorder.status === 'countdown'
         ) {
           recorder.stopRecording();
+          setViewMode('full');
+          window.proScreenDesktop?.setWindowMode?.('expanded');
         }
         return;
       }
@@ -748,7 +775,7 @@ function StudioWorkspace() {
     const payload = JSON.stringify(
       {
         app: 'ProScreen Studio Pro (UyghurAI)',
-        version: '1.2.0',
+        version: '1.3.0',
         exportedAt: new Date().toISOString(),
         settings: {
           ...settings,

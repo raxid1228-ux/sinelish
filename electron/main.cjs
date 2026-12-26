@@ -1,9 +1,12 @@
 const {
   app,
   BrowserWindow,
+  Menu,
+  Tray,
   desktopCapturer,
   globalShortcut,
   ipcMain,
+  nativeImage,
   screen,
   session,
 } = require('electron');
@@ -11,7 +14,10 @@ const path = require('path');
 
 let mainWindow = null;
 let countdownWindow = null;
+let systemTray = null;
 let selectedDesktopSourceId = null;
+let isDesktopRecording = false;
+let currentWindowMode = 'compact';
 
 function escapeHtml(text) {
   return String(text || '')
@@ -21,42 +27,181 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+function safeSetContentProtection(win, enabled) {
+  try {
+    if (win && !win.isDestroyed() && typeof win.setContentProtection === 'function') {
+      win.setContentProtection(Boolean(enabled));
+    }
+  } catch {
+    // ignore on platforms without content protection support
+  }
+}
+
 function applyDesktopWindowMode(win, mode) {
   if (!win || win.isDestroyed()) return;
   const workArea = screen.getPrimaryDisplay().workArea;
+  currentWindowMode = mode;
 
   if (mode === 'expanded') {
+    isDesktopRecording = false;
+    safeSetContentProtection(win, false);
+    win.setSkipTaskbar(false);
     win.setAlwaysOnTop(false);
     const w = Math.min(1440, Math.max(960, workArea.width - 40));
     const h = Math.min(900, Math.max(660, workArea.height - 40));
     win.setMinimumSize(920, 620);
-    win.setSize(w, h, true);
+    win.setSize(w, h, false);
     win.center();
+    if (!win.isVisible()) win.show();
+    if (win.isMinimized()) win.restore();
     win.focus();
+    updateTrayMenu();
+    return;
+  }
+
+  if (mode === 'recording-tray') {
+    isDesktopRecording = true;
+    safeSetContentProtection(win, true);
+    win.setSkipTaskbar(true);
+    if (win.isMaximized()) win.unmaximize();
+    win.hide();
+    updateTrayMenu();
     return;
   }
 
   if (mode === 'recording-compact') {
+    isDesktopRecording = true;
+    safeSetContentProtection(win, true);
+    win.setSkipTaskbar(true);
     if (win.isMaximized()) win.unmaximize();
-    win.setMinimumSize(520, 108);
-    const w = Math.min(720, workArea.width - 40);
-    const h = 116;
+    win.setMinimumSize(460, 72);
+    const w = Math.min(580, workArea.width - 40);
+    const h = 84;
     const x = Math.round(workArea.x + (workArea.width - w) / 2);
-    const y = Math.round(workArea.y + workArea.height - h - 20);
-    win.setBounds({ x, y, width: w, height: h }, true);
+    const y = Math.round(workArea.y + workArea.height - h - 18);
+    win.setBounds({ x, y, width: w, height: h }, false);
     win.setAlwaysOnTop(true, 'floating');
+    if (!win.isVisible()) win.show();
+    updateTrayMenu();
     return;
   }
 
-  // Default: Compact Mini Tool Mode
+  // Default: Modern Frameless Floating Mini Widget ('compact')
+  isDesktopRecording = false;
+  safeSetContentProtection(win, false);
+  win.setSkipTaskbar(false);
   if (win.isMaximized()) win.unmaximize();
-  win.setMinimumSize(540, 260);
-  const w = Math.min(890, workArea.width - 40);
-  const h = 348;
+  win.setMinimumSize(520, 210);
+  const w = Math.min(760, workArea.width - 40);
+  const h = 258;
   const x = Math.round(workArea.x + (workArea.width - w) / 2);
-  const y = Math.round(workArea.y + 48);
-  win.setBounds({ x, y, width: w, height: h }, true);
+  const y = Math.round(workArea.y + 36);
+  win.setBounds({ x, y, width: w, height: h }, false);
   win.setAlwaysOnTop(true, 'floating');
+  if (!win.isVisible()) win.show();
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!systemTray || systemTray.isDestroyed()) return;
+
+  systemTray.setToolTip(
+    isDesktopRecording
+      ? '● سىنغا ئېلىۋاتىدۇ — توختىتىش: F10 | Recording (Press F10 to Stop)'
+      : 'كۆزنەك ئىكران سىنغا ئېلىش قۇرالى — ProScreen Studio Pro'
+  );
+
+  const template = isDesktopRecording
+    ? [
+        {
+          label: '■ سىنغا ئېلىشنى توختىتىش (F10) · Stop Recording',
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            applyDesktopWindowMode(mainWindow, 'expanded');
+            mainWindow.webContents.send('proscreen:global-stop-recording');
+          },
+        },
+        {
+          label: 'لەيلىمە بالداقنى كۆرسىتىش · Show Floating Strip',
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            applyDesktopWindowMode(mainWindow, 'recording-compact');
+          },
+        },
+        {
+          label: 'تولۇق ستۇدىيىنى ئېچىش · Open Full Studio',
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            mainWindow.setSkipTaskbar(false);
+            mainWindow.show();
+            mainWindow.focus();
+            mainWindow.webContents.send('proscreen:request-view-mode', 'full');
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'چىقىش · Quit',
+          click: () => app.quit(),
+        },
+      ]
+    : [
+        {
+          label: 'كىچىك لەيلىمە قورال · Floating Mini Tool',
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            applyDesktopWindowMode(mainWindow, 'compact');
+            mainWindow.webContents.send('proscreen:request-view-mode', 'compact');
+          },
+        },
+        {
+          label: 'تولۇق كۆزنەكنى ئېچىش · Open Full Studio',
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            applyDesktopWindowMode(mainWindow, 'expanded');
+            mainWindow.webContents.send('proscreen:request-view-mode', 'full');
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'چىقىش · Quit',
+          click: () => app.quit(),
+        },
+      ];
+
+  systemTray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function createSystemTray() {
+  if (systemTray && !systemTray.isDestroyed()) return;
+  try {
+    const iconPath = path.join(__dirname, 'icon.png');
+    const trayImg = nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 });
+    systemTray = new Tray(trayImg);
+    updateTrayMenu();
+
+    systemTray.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (isDesktopRecording) {
+        if (mainWindow.isVisible()) {
+          applyDesktopWindowMode(mainWindow, 'recording-tray');
+        } else {
+          applyDesktopWindowMode(mainWindow, 'recording-compact');
+        }
+      } else {
+        if (!mainWindow.isVisible()) {
+          mainWindow.show();
+        }
+        if (mainWindow.isMinimized()) {
+          mainWindow.restore();
+        }
+        mainWindow.focus();
+      }
+    });
+  } catch {
+    // Ignore tray initialization error on headless environments
+  }
 }
 
 function updateDesktopCountdownOverlay(value, hintText) {
@@ -71,8 +216,8 @@ function updateDesktopCountdownOverlay(value, hintText) {
   const digit = Math.max(1, Math.min(9, Math.floor(Number(value))));
   const safeHint = escapeHtml(hintText || 'F10');
   const workArea = screen.getPrimaryDisplay().workArea;
-  const w = 460;
-  const h = 320;
+  const w = 480;
+  const h = 330;
   const x = Math.round(workArea.x + (workArea.width - w) / 2);
   const y = Math.round(workArea.y + (workArea.height - h) / 2);
 
@@ -98,11 +243,12 @@ function updateDesktopCountdownOverlay(value, hintText) {
     });
     countdownWindow.setIgnoreMouseEvents(true);
     countdownWindow.setAlwaysOnTop(true, 'screen-saver');
+    safeSetContentProtection(countdownWindow, true);
   }
 
   const html = `<!doctype html><html><body style="margin:0;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:transparent;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;user-select:none;">
-    <div style="width:190px;height:190px;border-radius:9999px;background:rgba(15,23,42,0.88);border:6px solid #E11D48;box-shadow:0 20px 50px rgba(225,29,72,0.45);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:108px;font-weight:800;font-variant-numeric:tabular-nums;">${digit}</div>
-    <div style="padding:8px 18px;border-radius:12px;background:rgba(15,23,42,0.88);border:1px solid rgba(148,163,184,0.3);color:#F8FAFC;font-size:14px;font-weight:600;text-align:center;">${safeHint}</div>
+    <div style="width:190px;height:190px;border-radius:9999px;background:rgba(9,23,53,0.92);border:5px solid #E5B94C;box-shadow:0 20px 50px rgba(200,30,58,0.45);display:flex;align-items:center;justify-content:center;color:#FFF9EC;font-size:108px;font-weight:800;font-variant-numeric:tabular-nums;">${digit}</div>
+    <div style="padding:8px 18px;border-radius:12px;background:rgba(9,23,53,0.92);border:1px solid rgba(229,185,76,0.45);color:#FFF9EC;font-size:14px;font-weight:600;text-align:center;">${safeHint}</div>
   </body></html>`;
 
   countdownWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -138,8 +284,39 @@ function registerDesktopIpcHandlers() {
   });
 
   ipcMain.handle('proscreen:set-window-mode', (_event, mode) => {
-    if (mode === 'compact' || mode === 'expanded' || mode === 'recording-compact') {
+    if (
+      mode === 'compact' ||
+      mode === 'expanded' ||
+      mode === 'recording-compact' ||
+      mode === 'recording-tray'
+    ) {
       applyDesktopWindowMode(mainWindow, mode);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('proscreen:window-control', (_event, action) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (action === 'minimize') {
+      mainWindow.minimize();
+      return true;
+    }
+    if (action === 'toggle-maximize') {
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        mainWindow.maximize();
+      }
+      return true;
+    }
+    if (action === 'hide-to-tray') {
+      mainWindow.setSkipTaskbar(true);
+      mainWindow.hide();
+      return true;
+    }
+    if (action === 'close') {
+      mainWindow.close();
       return true;
     }
     return false;
@@ -153,18 +330,21 @@ function registerDesktopIpcHandlers() {
 
 function createMainWindow() {
   const workArea = screen.getPrimaryDisplay().workArea;
-  const initW = Math.min(890, workArea.width - 40);
-  const initH = 348;
+  const initW = Math.min(760, workArea.width - 40);
+  const initH = 258;
 
   mainWindow = new BrowserWindow({
     width: initW,
     height: initH,
     x: Math.round(workArea.x + (workArea.width - initW) / 2),
-    y: Math.round(workArea.y + 48),
-    minWidth: 540,
-    minHeight: 100,
-    backgroundColor: '#0B0F19',
-    title: 'ProScreen Studio Pro — UyghurAI',
+    y: Math.round(workArea.y + 36),
+    minWidth: 520,
+    minHeight: 72,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: 'كۆزنەك ئىكران سىنغا ئېلىش قۇرالى — ProScreen Studio Pro',
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     alwaysOnTop: true,
@@ -222,13 +402,16 @@ function createMainWindow() {
 app.whenReady().then(() => {
   registerDesktopIpcHandlers();
   createMainWindow();
+  createSystemTray();
 
-  // Register OS-level global F10 shortcut to stop & save recording even when unfocused
+  // Register OS-level global F10 shortcut: stop recording + restore from System Tray + open Full Studio immediately
   try {
     globalShortcut.register('F10', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('proscreen:global-stop-recording');
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (isDesktopRecording || currentWindowMode === 'recording-tray' || currentWindowMode === 'recording-compact') {
+        applyDesktopWindowMode(mainWindow, 'expanded');
       }
+      mainWindow.webContents.send('proscreen:global-stop-recording');
     });
   } catch {
     // ignore if F10 is exclusively grabbed by OS
@@ -244,6 +427,10 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   updateDesktopCountdownOverlay(null);
+  if (systemTray && !systemTray.isDestroyed()) {
+    systemTray.destroy();
+    systemTray = null;
+  }
 });
 
 app.on('window-all-closed', () => {

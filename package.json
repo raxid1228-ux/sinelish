@@ -3,7 +3,7 @@
   "description": "100% offline-first browser & desktop screen recorder studio by UyghurAI Software Group.",
   "author": "UyghurAI Software Group",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

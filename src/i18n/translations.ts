@@ -20,6 +20,7 @@ export interface TranslationDictionary {
   compactSubtitle: string;
   compactHintF10: string;
   countdownHintF10: string;
+  hideToTrayBtn: string;
   savedClipsQuick: string;
   shortcutStopF10: string;
   // Clean Capture Launchpad (No Demo Screen)
@@ -252,8 +253,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     expandStudioBtn: 'تولۇق كۆزنەك',
     compactTitle: 'كۆزنەك ئىكران سىنغا ئېلىش قۇرالى',
     compactSubtitle: 'تېز سىنغا ئېلىش قۇرالى',
-    compactHintF10: 'سىنغا ئېلىشنى ئاخىرلاشتۇرۇش: F10',
-    countdownHintF10: 'تەتۈر ساناق ئۆچكەندىن كېيىن دېتال كىچىك ھالەتكە ئۆتىدۇ · توختىتىش: F10',
+    compactHintF10: 'سىنغا ئېلىشنى توختىتىش ۋە چوڭ كۆزنەككە ئۆتۈش: F10',
+    countdownHintF10: 'تەتۈر ساناق ئۆچكەندىن كېيىن ئوڭ ئاستىدىكى كىچىك سىنبەلگە رايونىغا يىغىلىدۇ · توختىتىش: F10',
+    hideToTrayBtn: 'ئوڭ ئاستى سىنبەلگىگە يىغىش',
     savedClipsQuick: 'ساقلانغان سىن',
     shortcutStopF10: 'سىنغا ئېلىشنى ئاخىرلاشتۇرۇش (تېز كۇنۇپكا)',
     launchpadTitle: 'سىنغا ئېلىش مەنبەسىنى تاللاڭ',
@@ -415,7 +417,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     importSettingsBtn: 'تەڭشەكلەرنى ئەسلىگە كەلتۈرۈش',
     exportLogsBtn: 'يەرلىك خاتىرىنى چۈشۈرۈش',
     cleanResetBtn: 'بارلىق تەڭشەكلەرنى تازىلاش',
-    versionLabel: 'نەشرى: v1.2.0',
+    versionLabel: 'نەشرى: v1.3.0',
     footerCredit: 'زېرەك يۇمشاق دېتال گۇرۇپپىسى (UyghurAI) — شەرقىي تۈركىستانلىقلار ئۈچۈن پاكىز ۋە ئەركىن قۇرال',
     footerOfflineNote: '%100 تورسىز ئىشلەيدۇ · ھېچقانداق سىن ياكى ئۇچۇر سىرتقا يوللانمايدۇ',
     toastSelectSourceFirst: 'ئالدى بىلەن سىنغا ئالىدىغان ئېكران، دائىرە ياكى كامېرانى تاللاڭ.',
@@ -465,8 +467,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     expandStudioBtn: 'Full Studio',
     compactTitle: 'Window Screen Recording Tool',
     compactSubtitle: 'Quick Screen Capture Tool',
-    compactHintF10: 'Stop & Save Recording: F10',
-    countdownHintF10: 'Switching to compact mode automatically · Press F10 to stop',
+    compactHintF10: 'Stop Recording & Open Full Studio: F10',
+    countdownHintF10: 'Moves to bottom-right System Tray automatically · Press F10 to stop & expand',
+    hideToTrayBtn: 'Hide to System Tray',
     savedClipsQuick: 'Saved Clips',
     shortcutStopF10: 'Stop & Save Recording (Global F10)',
     launchpadTitle: 'Choose Capture Source',
@@ -628,7 +631,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     importSettingsBtn: 'Import Settings',
     exportLogsBtn: 'Download Local Logs',
     cleanResetBtn: 'Clean Reset All Data',
-    versionLabel: 'Version: v1.2.0',
+    versionLabel: 'Version: v1.3.0',
     footerCredit: 'UyghurAI Software Group — Clean, open-minded tools built for East Turkistanis',
     footerOfflineNote: '100% offline execution · Zero external requests or uploads',
     toastSelectSourceFirst: 'Please select a screen, region, or webcam source first.',

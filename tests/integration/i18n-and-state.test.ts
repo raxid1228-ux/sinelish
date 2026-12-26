@@ -45,14 +45,17 @@ test('TC-I02: Local logger redacts URLs, emails, paths, and long tokens', () => 
   assert.ok(clean.includes('[redacted-url]'));
 });
 
-test('TC-I03: v1.2.0 compact mode, F10 shortcut labels, and custom icon assets exist', async () => {
+test('TC-I03: v1.3.0 floating mini HUD, System Tray, F10 shortcut labels, and custom icon assets exist', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  assert.ok(TRANSLATIONS.ug.versionLabel.includes('v1.2.0'));
-  assert.ok(TRANSLATIONS.en.versionLabel.includes('v1.2.0'));
+  assert.ok(TRANSLATIONS.ug.versionLabel.includes('v1.3.0'));
+  assert.ok(TRANSLATIONS.en.versionLabel.includes('v1.3.0'));
   assert.ok(TRANSLATIONS.ug.compactHintF10.includes('F10'));
   assert.ok(TRANSLATIONS.en.compactHintF10.includes('F10'));
   assert.ok(TRANSLATIONS.ug.countdownHintF10.includes('F10'));
+  assert.ok(TRANSLATIONS.ug.hideToTrayBtn.length > 0);
+  assert.ok(TRANSLATIONS.en.hideToTrayBtn.length > 0);
+  assert.ok(TRANSLATIONS.ug.compactTitle.length > 0);
   assert.ok(TRANSLATIONS.ug.shortcutStopF10.length > 0);
   assert.ok(TRANSLATIONS.en.shortcutStopF10.length > 0);
   assert.ok(TRANSLATIONS.ug.compactModeBtn.length > 0);

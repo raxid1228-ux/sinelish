@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe, Info, Minimize2, Moon, Sun } from 'lucide-react';
+import { Globe, Info, Minimize2, Minus, Moon, Square, Sun, X } from 'lucide-react';
 import { TranslationDictionary } from '../i18n/translations';
 import { Language, RecordingStatus, ThemeMode } from '../types/studio';
 import { formatFileSize, formatTimecode } from '../utils/studioMath';
@@ -37,9 +37,10 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const isRecording = status === 'recording';
   const isPaused = status === 'paused';
+  const isDesktop = Boolean(window.proScreenDesktop?.isDesktop);
 
   return (
-    <header className="sticky top-0 z-30 h-14 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 bg-white/85 dark:bg-[#0E1422]/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80">
+    <header className="desktop-drag sticky top-0 z-30 h-14 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 bg-white/85 dark:bg-[#0E1422]/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80">
       {/* Zone 1: Brand Wordmark with custom UyghurAI app icon */}
       <div className="flex items-center gap-2 shrink-0 min-w-0">
         <img
@@ -125,8 +126,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Zone 3: Compact Mode, Language, Theme, and About Controls */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Zone 3: Compact Mode, Language, Theme, About & Frameless Desktop Window Controls */}
+      <div className="desktop-no-drag flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           data-testid="compact-mode-btn"
@@ -169,6 +170,35 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Info className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           <span className="hidden sm:inline">{t.aboutBtn}</span>
         </button>
+
+        {isDesktop && (
+          <div className="flex items-center gap-1 ps-2 ms-1 border-s border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => window.proScreenDesktop?.windowControl?.('minimize')}
+              aria-label="Minimize"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => window.proScreenDesktop?.windowControl?.('toggle-maximize')}
+              aria-label="Maximize"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Square className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => window.proScreenDesktop?.windowControl?.('close')}
+              aria-label="Close"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );
